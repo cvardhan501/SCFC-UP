@@ -76,6 +76,9 @@ module.exports = async function handler(req, res) {
       message: 'Verification link sent to your new email address. Please click the link in your inbox to confirm the change.'
     });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+    }
     console.error('Change email request Vercel API error:', error);
     return res.status(500).json({ success: false, message: 'Server error while requesting email change.' });
   }

@@ -101,6 +101,9 @@ module.exports = async function handler(req, res) {
     });
 
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+    }
     console.error('Registration error:', error);
     if (error.code === 11000) {
       return res.status(400).json({ success: false, message: 'Enrollment Number (USN) or Email is already registered.' });

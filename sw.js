@@ -3,7 +3,7 @@
    Version: 5.0.0
    ========================================================= */
 
-const CACHE_NAME = 'scfc-app-shell-v5.1';
+const CACHE_NAME = 'scfc-app-shell-v5.3';
 
 const STATIC_ASSETS = [
   '/',
@@ -16,7 +16,7 @@ const STATIC_ASSETS = [
   '/icons/icon-512.png',
   '/icons/icon-512-maskable.png',
   '/icons/apple-touch-icon.png',
-  '/lib/scfc-offline.js'
+  '/lib/scfc-offline.js?v=3'
 ];
 
 // Helper: Safely cache GET requests for http/https URLs only

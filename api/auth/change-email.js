@@ -78,6 +78,9 @@ module.exports = async function handler(req, res) {
       student: studentObj
     });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+    }
     console.error('Change email API error:', error);
     return res.status(500).json({ success: false, message: 'Server error while updating email.' });
   }

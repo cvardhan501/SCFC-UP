@@ -63,6 +63,9 @@ module.exports = async function handler(req, res) {
     return res.json(responsePayload);
 
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+    }
     console.error('Login error:', error);
     return res.status(500).json({ success: false, message: 'Server error during login. Please try again.' });
   }

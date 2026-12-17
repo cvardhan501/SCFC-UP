@@ -42,6 +42,14 @@
       "destination": "/api/auth/google?action=callback"
     },
     {
+      "source": "/api/open-electives",
+      "destination": "/api/student/open-electives?__resource=open-electives"
+    },
+    {
+      "source": "/api/open-electives/:action",
+      "destination": "/api/student/open-electives?__resource=open-electives&action=:action"
+    },
+    {
       "source": "/((?!api/|lib/|icons/|sw|site\\.webmanifest|favicon|apple-touch|privacy-policy).*)",
       "destination": "/index.html"
     }

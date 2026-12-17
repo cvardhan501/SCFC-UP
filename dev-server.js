@@ -9,6 +9,8 @@ require('dotenv').config();
 const bcrypt = require('bcryptjs');
 const { sendPasswordResetEmail, sendVerificationEmail, sendChangeEmailVerification } = require('./lib/email');
 const { createSessionToken, authorizeStudentAccess, sanitizeStudent } = require('./lib/auth-session');
+const handleOpenElectives = require('./lib/open-electives-handler');
+const { validateNptelCourseList, applyNptelAction } = require('./lib/nptel');
 
 // In-memory rate limiting for forgot password requests (cooldown tracking)
 const forgotPasswordCooldowns = new Map();
@@ -46,10 +48,19 @@ console.log('Using MongoDB Atlas');
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+  }
+  return next(err);
+});
 // Google OAuth setup & callback routes (registered before express.static to prevent directory redirects/falling through)
 const googleAuthHandler = require('./api/auth/google');
 app.get(['/api/auth/google', '/api/auth/google/'], googleAuthHandler);
 app.get(['/api/auth/google/callback', '/api/auth/google/callback/'], googleAuthHandler);
+
+// Global Open Elective Course Catalogue & Student Registration routes
+app.all(['/api/open-electives', '/api/open-electives/:action'], handleOpenElectives);
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname)));
@@ -867,18 +878,50 @@ app.put('/api/student/:usn', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid request data.' });
     }
 
-    const { name, theme, themePreferenceSet, currentSemester, semesterPreferenceSet, semesters, history, tasks, examConfig, timetable, trackerConfig } = req.body;
+    const {
+      name, theme, themePreferenceSet, currentSemester, activeSemesterId,
+      semesterPreferenceSet, semesters, history, tasks, examConfig,
+      timetable, trackerConfig, nptelCourses, expectedRevision, forceOverwrite
+    } = req.body;
 
     const student = await Student.findOne({ usn: cleanUsn });
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student record not found.' });
     }
 
+    const currentRev = Number(student.syncRevision || 0);
+    if (
+      !forceOverwrite &&
+      expectedRevision !== undefined &&
+      expectedRevision !== null &&
+      Number.isFinite(Number(expectedRevision)) &&
+      Number(expectedRevision) !== currentRev
+    ) {
+      return res.status(409).json({
+        success: false,
+        conflict: true,
+        code: 'SYNC_VERSION_CONFLICT',
+        message: 'Newer student data exists on the server.',
+        serverStudent: sanitizeStudent(student)
+      });
+    }
+
     // Apply updates
     if (name !== undefined) student.name = name.trim();
     if (theme !== undefined) student.theme = theme;
     if (themePreferenceSet !== undefined) student.themePreferenceSet = Boolean(themePreferenceSet);
-    if (currentSemester !== undefined) student.currentSemester = currentSemester;
+    if (currentSemester !== undefined) {
+      const parsedCurrent = Number(currentSemester);
+      if (Number.isInteger(parsedCurrent) && parsedCurrent >= 1 && parsedCurrent <= 8) {
+        student.currentSemester = parsedCurrent;
+      }
+    }
+    if (activeSemesterId !== undefined) {
+      const cleanId = String(activeSemesterId).trim().toUpperCase();
+      if (/^([1-8]|S[1-4])$/.test(cleanId)) {
+        student.activeSemesterId = cleanId;
+      }
+    }
     if (semesterPreferenceSet !== undefined) student.semesterPreferenceSet = Boolean(semesterPreferenceSet);
     if (history !== undefined) student.history = history;
     if (tasks !== undefined) student.tasks = tasks;
@@ -903,7 +946,31 @@ app.put('/api/student/:usn', async (req, res) => {
       student.markModified('trackerConfig');
     }
 
-    await student.save();
+    if (nptelCourses !== undefined) {
+      const nptelCheck = validateNptelCourseList(nptelCourses);
+      if (!nptelCheck.ok) {
+        return res.status(nptelCheck.status).json({ success: false, message: nptelCheck.message });
+      }
+      student.nptelCourses = nptelCheck.courses;
+      student.markModified('nptelCourses');
+    }
+
+    student.syncRevision = currentRev + 1;
+    try {
+      await student.save();
+    } catch (saveErr) {
+      if (saveErr && (saveErr.name === 'VersionError' || saveErr.code === 'VERSION_CONFLICT')) {
+        const fresh = await Student.findOne({ usn: cleanUsn });
+        return res.status(409).json({
+          success: false,
+          conflict: true,
+          code: 'SYNC_VERSION_CONFLICT',
+          message: 'Concurrent modification detected while saving student data.',
+          serverStudent: sanitizeStudent(fresh)
+        });
+      }
+      throw saveErr;
+    }
     console.log(`Auto-saved data for USN: ${cleanUsn}`);
 
     return res.json({
@@ -914,6 +981,54 @@ app.put('/api/student/:usn', async (req, res) => {
   } catch (error) {
     console.error('Auto-save error:', error);
     return res.status(500).json({ success: false, message: 'Failed to auto-save student data.' });
+  }
+});
+
+// ==========================================
+// AUTHENTICATED STUDENT SUB-RESOURCE ACTIONS (NPTEL)
+// ==========================================
+app.post('/api/student/:usn', async (req, res) => {
+  try {
+    const cleanUsn = req.params.usn.trim().toUpperCase();
+    const authResult = authorizeStudentAccess(req, cleanUsn);
+    if (!authResult.authenticated) {
+      return res.status(401).json({ success: false, message: authResult.message });
+    }
+    if (!authResult.authorized) {
+      return res.status(403).json({ success: false, message: authResult.message });
+    }
+
+    const body = req.body || {};
+    const student = await Student.findOne({ usn: cleanUsn });
+    if (!student) {
+      return res.status(404).json({ success: false, message: 'Student record not found.' });
+    }
+
+    if (body.resource === 'nptel') {
+      const result = await applyNptelAction(student, body);
+      if (!result.ok) {
+        const freshOnConflict = result.conflict ? sanitizeStudent(await Student.findOne({ usn: cleanUsn })) : undefined;
+        return res.status(result.status).json({
+          success: false,
+          conflict: Boolean(result.conflict),
+          code: result.code,
+          message: result.message,
+          ...(freshOnConflict ? { serverStudent: freshOnConflict } : {})
+        });
+      }
+      return res.status(result.status).json({
+        success: true,
+        course: result.course || null,
+        nptelCourses: result.nptelCourses,
+        stats: result.stats,
+        student: sanitizeStudent(student)
+      });
+    }
+
+    return res.status(400).json({ success: false, message: 'Unsupported action resource.' });
+  } catch (error) {
+    console.error('Student sub-resource action error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to process student request.' });
   }
 });
 

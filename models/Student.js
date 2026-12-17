@@ -18,6 +18,32 @@ const TaskSchema = new mongoose.Schema({
   date: { type: String, default: '' }
 }, { _id: false });
 
+const NptelCourseSchema = new mongoose.Schema({
+  courseName: { type: String, required: true, trim: true },
+  courseCode: { type: String, default: '', trim: true, uppercase: true },
+  normalizedCode: { type: String, default: '', trim: true, uppercase: true },
+  credits: { type: Number, required: true, min: 0.5, max: 6 },
+  status: {
+    type: String,
+    enum: ['Completed (Passed)', 'In Progress', 'Failed'],
+    default: 'In Progress'
+  }
+}, { timestamps: true });
+
+const OpenElectiveRegistrationSchema = new mongoose.Schema({
+  courseId: { type: mongoose.Schema.Types.ObjectId, ref: 'OpenElectiveCourse', required: false },
+  courseCode: { type: String, required: true, trim: true, uppercase: true },
+  normalizedCode: { type: String, required: true, trim: true, uppercase: true },
+  courseName: { type: String, required: true, trim: true },
+  credits: { type: Number, required: true, min: 0 },
+  semester: { type: Number, required: true, min: 1, max: 8 },
+  grade: { type: String, default: 'PENDING', trim: true, uppercase: true },
+  status: { type: String, enum: ['active', 'passed', 'failed'], default: 'active' },
+  passed: { type: Boolean, default: false },
+  registeredAt: { type: Date, default: Date.now },
+  completedAt: { type: Date }
+}, { _id: true });
+
 const StudentSchema = new mongoose.Schema({
   name: {
     type: String,
@@ -94,16 +120,22 @@ const StudentSchema = new mongoose.Schema({
     type: Number,
     default: 3
   },
+  activeSemesterId: {
+    type: String,
+    default: '3',
+    trim: true
+  },
   semesterPreferenceSet: {
     type: Boolean,
     default: false
   },
-  // Use a flexible structure to preserve existing frontend expectations
+  // Use a flexible structure to preserve existing frontend expectations (1-8 and S1-S4)
   semesters: {
     type: mongoose.Schema.Types.Mixed,
     default: {
       "1": [], "2": [], "3": [], "4": [],
-      "5": [], "6": [], "7": [], "8": []
+      "5": [], "6": [], "7": [], "8": [],
+      "S1": [], "S2": [], "S3": [], "S4": []
     }
   },
   history: {
@@ -135,10 +167,23 @@ const StudentSchema = new mongoose.Schema({
   trackerConfig: {
     type: mongoose.Schema.Types.Mixed,
     default: {}
+  },
+  openElectiveRegistrations: {
+    type: [OpenElectiveRegistrationSchema],
+    default: []
+  },
+  nptelCourses: {
+    type: [NptelCourseSchema],
+    default: []
+  },
+  syncRevision: {
+    type: Number,
+    default: 0
   }
 }, {
   timestamps: true,
-  minimize: false
+  minimize: false,
+  optimisticConcurrency: true
 });
 
 module.exports = mongoose.models.Student || mongoose.model('Student', StudentSchema);

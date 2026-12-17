@@ -49,6 +49,9 @@ module.exports = async function handler(req, res) {
 
     return res.json({ success: true, message: 'Password created successfully.' });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+    }
     console.error('Setup password error:', error);
     return res.status(500).json({ success: false, message: 'Server error during password setup.' });
   }

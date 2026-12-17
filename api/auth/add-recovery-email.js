@@ -77,6 +77,9 @@ module.exports = async function handler(req, res) {
       message: 'Recovery email saved successfully! A verification link has been sent to your email.'
     });
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+    }
     console.error('Add recovery email Vercel API error:', error);
     return res.status(500).json({ success: false, message: 'Server error while updating recovery email.' });
   }
