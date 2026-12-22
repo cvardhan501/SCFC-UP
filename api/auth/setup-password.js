@@ -1,6 +1,12 @@
 const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
 const bcrypt = require('bcryptjs');
+const {
+  parseDeviceInfo,
+  upsertStudentTrackingStats,
+  recordStudentActivity,
+  recordSystemEvent
+} = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -46,6 +52,35 @@ module.exports = async function handler(req, res) {
 
     const hashed = await bcrypt.hash(password, 10);
     await Student.updateOne({ usn: cleanUsn }, { $set: { password: hashed } });
+    const now = new Date();
+    await Promise.all([
+      upsertStudentTrackingStats({
+        usn: cleanUsn,
+        inc: { passwordChangeCount: 1 },
+        set: { lastPasswordResetAt: now, lastActivityAt: now },
+        device: parseDeviceInfo(req),
+        eventLabel: 'password_setup'
+      }),
+      recordStudentActivity({
+        studentId: student._id,
+        usn: cleanUsn,
+        eventType: 'password_setup',
+        category: 'password',
+        status: 'success',
+        summary: 'Account password initialized via setup migration',
+        req
+      }),
+      recordSystemEvent({
+        category: 'auth',
+        severity: 'info',
+        eventType: 'password_setup',
+        endpoint: '/api/auth/setup-password',
+        method: 'POST',
+        statusCode: 200,
+        usn: cleanUsn,
+        message: `Password setup completed for ${cleanUsn}`
+      })
+    ]);
 
     return res.json({ success: true, message: 'Password created successfully.' });
   } catch (error) {

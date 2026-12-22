@@ -1,5 +1,7 @@
 const { google } = require('googleapis');
 const crypto = require('crypto');
+const connectDB = require('../../lib/mongodb');
+const { recordSystemEvent } = require('../../lib/telemetry');
 
 function getOAuth2Client() {
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -95,6 +97,19 @@ module.exports = async function handler(req, res) {
         }
 
         console.log('✅ Google OAuth authorization successful. Sender account authorized: scfc.studentos@gmail.com');
+        try {
+          await connectDB();
+          await recordSystemEvent({
+            category: 'oauth',
+            severity: 'info',
+            eventType: 'google_oauth_authorized',
+            endpoint: '/api/auth/google/callback',
+            method: 'GET',
+            statusCode: 200,
+            provider: 'gmail',
+            message: 'Google OAuth authorization completed and refresh token updated.'
+          });
+        } catch (_) {}
 
         return res.status(200).send(`
           <!DOCTYPE html>

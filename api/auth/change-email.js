@@ -1,5 +1,6 @@
 const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
+const { recordStudentActivity, upsertStudentTrackingStats, parseDeviceInfo } = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -68,6 +69,10 @@ module.exports = async function handler(req, res) {
     });
 
     await student.save();
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, set: { lastProfileUpdateAt: new Date() }, device: parseDeviceInfo(req), eventLabel: 'email_changed' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'email_changed', category: 'email', status: 'success', summary: 'Updated registered email address', req })
+    ]);
 
     const studentObj = student.toObject();
     delete studentObj.password;

@@ -3,7 +3,7 @@
    Version: 5.0.0
    ========================================================= */
 
-const CACHE_NAME = 'scfc-app-shell-v5.1';
+const CACHE_NAME = 'scfc-app-shell-v5.7';
 
 const STATIC_ASSETS = [
   '/',
@@ -16,7 +16,7 @@ const STATIC_ASSETS = [
   '/icons/icon-512.png',
   '/icons/icon-512-maskable.png',
   '/icons/apple-touch-icon.png',
-  '/lib/scfc-offline.js'
+  '/lib/scfc-offline.js?v=3'
 ];
 
 // Helper: Safely cache GET requests for http/https URLs only
@@ -117,12 +117,12 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/index.html') ||
     (request.headers.get('accept') && request.headers.get('accept').includes('text/html'));
 
-  // 2. HTML Navigation Requests: NETWORK FIRST to guarantee fresh index.html
+  // 2. HTML Navigation Requests: NETWORK FIRST to guarantee fresh index.html (never cache /admin* routes)
   if (isHtmlNavigation) {
     event.respondWith(
       fetch(request.clone())
         .then(async networkResponse => {
-          if (networkResponse && networkResponse.status === 200) {
+          if (networkResponse && networkResponse.status === 200 && !url.pathname.startsWith('/admin')) {
             const responseToCache = networkResponse.clone();
             await safeCachePut(request, responseToCache);
           }

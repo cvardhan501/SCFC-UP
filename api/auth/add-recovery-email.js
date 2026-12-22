@@ -2,6 +2,7 @@ const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
 const crypto = require('crypto');
 const { sendVerificationEmail } = require('../../lib/email');
+const { recordStudentActivity, upsertStudentTrackingStats, parseDeviceInfo } = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -55,6 +56,11 @@ module.exports = async function handler(req, res) {
     });
 
     await student.save();
+
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, set: { lastProfileUpdateAt: new Date() }, device: parseDeviceInfo(req), eventLabel: 'email_added' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'email_added', category: 'email', status: 'info', summary: 'Added recovery email (verification pending)', req })
+    ]);
 
     const emailResult = await sendVerificationEmail({
       toEmail: cleanEmail,

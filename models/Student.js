@@ -179,6 +179,71 @@ const StudentSchema = new mongoose.Schema({
   syncRevision: {
     type: Number,
     default: 0
+  },
+  accountStatus: {
+    type: String,
+    enum: ['active', 'suspended', 'archived'],
+    default: 'active'
+  },
+  firstLoginAt: {
+    type: Date,
+    default: null
+  },
+  lastLoginAt: {
+    type: Date,
+    default: null
+  },
+  lastLogoutAt: {
+    type: Date,
+    default: null
+  },
+  lastActivityAt: {
+    type: Date,
+    default: null
+  },
+  loginCount: {
+    type: Number,
+    default: 0
+  },
+  failedLoginCount: {
+    type: Number,
+    default: 0
+  },
+  lastFailedLoginAt: {
+    type: Date,
+    default: null
+  },
+  passwordResetRequestCount: {
+    type: Number,
+    default: 0
+  },
+  passwordChangeCount: {
+    type: Number,
+    default: 0
+  },
+  failedResetCount: {
+    type: Number,
+    default: 0
+  },
+  lastPasswordResetAt: {
+    type: Date,
+    default: null
+  },
+  lastProfileUpdateAt: {
+    type: Date,
+    default: null
+  },
+  knownDevices: {
+    type: [{
+      deviceKey: { type: String, default: '' },
+      browser: { type: String, default: 'Unknown' },
+      os: { type: String, default: 'Unknown' },
+      deviceType: { type: String, default: 'Unknown' },
+      firstSeenAt: { type: Date, default: Date.now },
+      lastSeenAt: { type: Date, default: Date.now },
+      lastEvent: { type: String, default: '' }
+    }],
+    default: []
   }
 }, {
   timestamps: true,

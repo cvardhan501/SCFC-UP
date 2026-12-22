@@ -11,6 +11,19 @@ const { sendPasswordResetEmail, sendVerificationEmail, sendChangeEmailVerificati
 const { createSessionToken, authorizeStudentAccess, sanitizeStudent } = require('./lib/auth-session');
 const handleOpenElectives = require('./lib/open-electives-handler');
 const { validateNptelCourseList, applyNptelAction } = require('./lib/nptel');
+const { handleAdminRequest } = require('./lib/admin-handler');
+const { handleTelemetryRequest } = require('./lib/telemetry-handler');
+const { startCampaignScheduler } = require('./lib/campaign-worker');
+const { getStudentDashboardNotifications, applyStudentNotificationAction } = require('./lib/student-notifications');
+const {
+  createCorrelationId,
+  parseDeviceInfo,
+  upsertStudentTrackingStats,
+  touchStudentActivity,
+  recordStudentActivity,
+  recordSystemEvent,
+  recordApiMetric
+} = require('./lib/telemetry');
 
 // In-memory rate limiting for forgot password requests (cooldown tracking)
 const forgotPasswordCooldowns = new Map();
@@ -54,6 +67,31 @@ app.use((err, req, res, next) => {
   }
   return next(err);
 });
+
+// Safe API telemetry middleware (non-blocking latency & status recording; skips polling views)
+app.use('/api', (req, res, next) => {
+  if (req.path.startsWith('/telemetry/') || req.path === '/admin/site-monitoring' || req.path === '/admin/errors' || req.path === '/admin/logs') {
+    return next();
+  }
+  const startedAt = Date.now();
+  const correlationId = createCorrelationId();
+  res.on('finish', () => {
+    const statusCode = res.statusCode || 200;
+    recordApiMetric({
+      endpoint: req.originalUrl || req.url,
+      method: req.method,
+      statusCode,
+      latencyMs: Date.now() - startedAt,
+      correlationId
+    }).catch(() => {});
+  });
+  next();
+});
+
+// Admin Panel API & Telemetry Beacon routes
+app.all(['/api/admin', '/api/admin/*'], handleAdminRequest);
+app.post('/api/telemetry/:action', handleTelemetryRequest);
+
 // Google OAuth setup & callback routes (registered before express.static to prevent directory redirects/falling through)
 const googleAuthHandler = require('./api/auth/google');
 app.get(['/api/auth/google', '/api/auth/google/'], googleAuthHandler);
@@ -213,6 +251,13 @@ app.post('/api/auth/register', async (req, res) => {
 
     await newStudent.save();
     console.log(`Registered new student: ${cleanUsn} (${cleanEmail})`);
+    const regNow = new Date();
+    const regDevice = parseDeviceInfo(req);
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, inc: { loginCount: 1 }, set: { firstLoginAt: regNow, lastLoginAt: regNow, lastActivityAt: regNow }, device: regDevice, eventLabel: 'register' }),
+      recordStudentActivity({ studentId: newStudent._id, usn: cleanUsn, eventType: 'register', category: 'auth', status: 'success', summary: 'Student account registered and initial session created', req }),
+      recordSystemEvent({ category: 'auth', severity: 'info', eventType: 'student_register', endpoint: '/api/auth/register', method: 'POST', statusCode: 201, usn: cleanUsn, message: `New student registered: ${cleanUsn}` })
+    ]);
 
     // Send verification email asynchronously via Resend
     sendVerificationEmail({
@@ -266,7 +311,14 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     const passwordMatch = await bcrypt.compare(password, student.password || '');
+    const loginNow = new Date();
+    const loginDevice = parseDeviceInfo(req);
     if (!passwordMatch) {
+      await Promise.all([
+        upsertStudentTrackingStats({ usn: cleanUsn, inc: { failedLoginCount: 1 }, set: { lastFailedLoginAt: loginNow }, device: loginDevice, eventLabel: 'login_failed' }),
+        recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'login_failed', category: 'auth', status: 'failed', severity: 'warn', summary: 'Failed login attempt (incorrect password)', req }),
+        recordSystemEvent({ category: 'auth', severity: 'warn', eventType: 'login_failed', endpoint: '/api/auth/login', method: 'POST', statusCode: 400, usn: cleanUsn, message: `Failed login attempt for ${cleanUsn}` })
+      ]);
       return res.status(400).json({ success: false, incorrectPassword: true, message: 'The password you entered is incorrect.' });
     }
 
@@ -275,6 +327,10 @@ app.post('/api/auth/login', async (req, res) => {
       student.recoveryEmail = student.email;
       await student.save();
     }
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, inc: { loginCount: 1 }, set: { lastLoginAt: loginNow, lastActivityAt: loginNow }, device: loginDevice, eventLabel: 'login_success' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'login_success', category: 'auth', status: 'success', summary: 'Student logged in successfully', req })
+    ]);
 
     const token = createSessionToken(student.usn);
     const sanitizedObj = sanitizeStudent(student);
@@ -329,6 +385,10 @@ app.post('/api/auth/setup-password', async (req, res) => {
 
     const hashed = await bcrypt.hash(password, 10);
     await Student.updateOne({ usn: cleanUsn }, { $set: { password: hashed } });
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordChangeCount: 1 }, set: { lastPasswordResetAt: new Date(), lastActivityAt: new Date() }, device: parseDeviceInfo(req), eventLabel: 'password_setup' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'password_setup', category: 'password', status: 'success', summary: 'Account password initialized via setup migration', req })
+    ]);
 
     return res.json({ success: true, message: 'Password created successfully.' });
   } catch (error) {
@@ -521,6 +581,11 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     // CASE 2 — USN EXISTS AND DATABASE ALREADY HAS AN EMAIL
     if (!cleanEmail || cleanEmail !== storedEmail) {
       console.log(`Forgot password email mismatch attempt for USN: ${cleanUsn}, Email: ${cleanEmail}`);
+      await Promise.all([
+        upsertStudentTrackingStats({ usn: cleanUsn, inc: { failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'password_reset_failed' }),
+        recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'password_reset_failed', category: 'password', status: 'failed', severity: 'warn', summary: 'Password reset failed (email did not match account)', req }),
+        recordSystemEvent({ category: 'auth', severity: 'warn', eventType: 'forgot_password_mismatch', endpoint: '/api/auth/forgot-password', method: 'POST', statusCode: 400, usn: cleanUsn, message: `Forgot password email mismatch for ${cleanUsn}` })
+      ]);
       return res.status(400).json({
         success: false,
         match: false,
@@ -547,12 +612,21 @@ app.post('/api/auth/forgot-password', async (req, res) => {
 
     if (!emailResult.success) {
       console.error(`❌ Failed to send password reset email to ${cleanUsn}:`, emailResult.error);
+      await Promise.all([
+        upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1, failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_failed' }),
+        recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'failed', severity: 'error', summary: 'Password reset requested but email delivery failed', req })
+      ]);
       return res.status(500).json({
         success: false,
         match: true,
         message: emailResult.error || 'Unable to send reset email right now. Please try again later.'
       });
     }
+
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_request' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'success', summary: 'Password reset link requested and dispatched', req })
+    ]);
 
     return res.json({
       success: true,
@@ -622,6 +696,11 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
     await student.save();
     console.log(`Password reset successfully for USN: ${student.usn}`);
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: student.usn, inc: { passwordChangeCount: 1 }, set: { lastPasswordResetAt: new Date() }, device: parseDeviceInfo(req), eventLabel: 'password_reset_success' }),
+      recordStudentActivity({ studentId: student._id, usn: student.usn, eventType: 'password_reset_success', category: 'password', status: 'success', summary: 'Account password reset successfully via email link', req }),
+      recordSystemEvent({ category: 'auth', severity: 'info', eventType: 'password_reset_success', endpoint: '/api/auth/reset-password', method: 'POST', statusCode: 200, usn: student.usn, message: `Password reset completed for ${student.usn}` })
+    ]);
 
     return res.json({
       success: true,
@@ -651,6 +730,7 @@ app.get('/api/auth/verify-email', async (req, res) => {
     student.emailVerified = true;
     student.emailVerificationToken = undefined;
     await student.save();
+    await recordStudentActivity({ studentId: student._id, usn: student.usn, eventType: 'email_verified', category: 'email', status: 'success', summary: 'Student verified their email address', req });
 
     console.log(`Email verified for student USN: ${student.usn}`);
     return res.redirect('/?emailVerified=true');
@@ -706,6 +786,10 @@ app.post('/api/auth/change-email', async (req, res) => {
     student.pendingEmailExpires = undefined;
 
     await student.save();
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, set: { lastProfileUpdateAt: new Date() }, device: parseDeviceInfo(req), eventLabel: 'email_changed' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'email_changed', category: 'email', status: 'success', summary: 'Updated registered email address', req })
+    ]);
     console.log(`Updated registered account email for USN ${cleanUsn} to ${cleanNewEmail}`);
 
     const updatedObj = student.toObject();
@@ -770,6 +854,10 @@ app.post('/api/auth/change-email-request', async (req, res) => {
     }
 
     await student.save();
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, set: { lastProfileUpdateAt: new Date() }, device: parseDeviceInfo(req), eventLabel: 'email_changed' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'email_changed', category: 'email', status: 'success', summary: 'Updated registered email address', req })
+    ]);
 
     const updatedObj = student.toObject();
     delete updatedObj.password;
@@ -846,11 +934,17 @@ app.get('/api/student/:usn', async (req, res) => {
       return res.status(403).json({ success: false, message: authResult.message });
     }
 
+    if (req.query && req.query.resource === 'notifications') {
+      const notifData = await getStudentDashboardNotifications(cleanUsn);
+      return res.json({ success: true, ...notifData });
+    }
+
     const student = await Student.findOne({ usn: cleanUsn });
 
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student profile not found.' });
     }
+    await touchStudentActivity(cleanUsn, req);
 
     return res.json({ success: true, student: sanitizeStudent(student) });
   } catch (error) {
@@ -972,6 +1066,12 @@ app.put('/api/student/:usn', async (req, res) => {
       throw saveErr;
     }
     console.log(`Auto-saved data for USN: ${cleanUsn}`);
+    await upsertStudentTrackingStats({
+      usn: cleanUsn,
+      set: { lastActivityAt: new Date(), lastProfileUpdateAt: new Date() },
+      device: parseDeviceInfo(req),
+      eventLabel: 'sync_save'
+    });
 
     return res.json({
       success: true,
@@ -1002,6 +1102,14 @@ app.post('/api/student/:usn', async (req, res) => {
     const student = await Student.findOne({ usn: cleanUsn });
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student record not found.' });
+    }
+
+    if (body.resource === 'notifications') {
+      const notifRes = await applyStudentNotificationAction(cleanUsn, body);
+      if (!notifRes.ok) {
+        return res.status(notifRes.status || 400).json({ success: false, message: notifRes.message });
+      }
+      return res.json({ success: true, ...notifRes });
     }
 
     if (body.resource === 'nptel') {
@@ -1045,6 +1153,7 @@ app.get('*', (req, res) => {
 const server = app.listen(PORT, () => {
   console.log(`SCFC Grade Calculator server listening on http://localhost:${PORT}`);
   console.log('Database: MongoDB Atlas');
+  startCampaignScheduler();
 });
 
 server.on('error', (err) => {

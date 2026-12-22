@@ -2,6 +2,14 @@ const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
 const bcrypt = require('bcryptjs');
 const { createSessionToken, sanitizeStudent } = require('../../lib/auth-session');
+const {
+  createCorrelationId,
+  parseDeviceInfo,
+  upsertStudentTrackingStats,
+  recordStudentActivity,
+  recordSystemEvent,
+  recordApiMetric
+} = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -17,6 +25,8 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
+  const startedAt = Date.now();
+  const correlationId = createCorrelationId();
   try {
     await connectDB();
 
@@ -28,10 +38,23 @@ module.exports = async function handler(req, res) {
     }
 
     const cleanUsn = usn.trim().toUpperCase();
+    const device = parseDeviceInfo(req);
+    const now = new Date();
 
     // Retrieve hashed password explicitly
     const student = await Student.findOne({ usn: cleanUsn }).select('+password');
     if (!student) {
+      await recordSystemEvent({
+        category: 'auth',
+        severity: 'warn',
+        eventType: 'login_unknown_usn',
+        endpoint: '/api/auth/login',
+        method: 'POST',
+        statusCode: 400,
+        usn: cleanUsn,
+        message: `Login attempt for unknown USN: ${cleanUsn}`,
+        correlationId
+      });
       return res.status(400).json({ success: false, message: 'Invalid USN or Password.' });
     }
 
@@ -42,8 +65,75 @@ module.exports = async function handler(req, res) {
 
     const match = await bcrypt.compare(password, student.password || '');
     if (!match) {
+      await Promise.all([
+        upsertStudentTrackingStats({
+          usn: cleanUsn,
+          inc: { failedLoginCount: 1 },
+          set: { lastFailedLoginAt: now },
+          device,
+          eventLabel: 'login_failed'
+        }),
+        recordStudentActivity({
+          studentId: student._id,
+          usn: cleanUsn,
+          eventType: 'login_failed',
+          category: 'auth',
+          status: 'failed',
+          severity: 'warn',
+          summary: 'Failed login attempt (incorrect password)',
+          req,
+          correlationId
+        }),
+        recordSystemEvent({
+          category: 'auth',
+          severity: 'warn',
+          eventType: 'login_failed',
+          endpoint: '/api/auth/login',
+          method: 'POST',
+          statusCode: 400,
+          usn: cleanUsn,
+          message: `Failed login attempt for ${cleanUsn}`,
+          correlationId
+        }),
+        recordApiMetric({
+          endpoint: '/api/auth/login',
+          method: 'POST',
+          statusCode: 400,
+          latencyMs: Date.now() - startedAt,
+          usn: cleanUsn,
+          correlationId
+        })
+      ]);
       return res.status(400).json({ success: false, incorrectPassword: true, message: 'The password you entered is incorrect.' });
     }
+
+    await Promise.all([
+      upsertStudentTrackingStats({
+        usn: cleanUsn,
+        inc: { loginCount: 1 },
+        set: { lastLoginAt: now, lastActivityAt: now },
+        device,
+        eventLabel: 'login_success'
+      }),
+      recordStudentActivity({
+        studentId: student._id,
+        usn: cleanUsn,
+        eventType: 'login_success',
+        category: 'auth',
+        status: 'success',
+        summary: 'Student logged in successfully',
+        req,
+        correlationId
+      }),
+      recordApiMetric({
+        endpoint: '/api/auth/login',
+        method: 'POST',
+        statusCode: 200,
+        latencyMs: Date.now() - startedAt,
+        usn: cleanUsn,
+        correlationId
+      })
+    ]);
 
     const token = createSessionToken(student.usn);
     const sanitizedObj = sanitizeStudent(student);

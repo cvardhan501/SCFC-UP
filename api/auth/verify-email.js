@@ -1,5 +1,6 @@
 const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
+const { recordStudentActivity } = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -35,6 +36,15 @@ module.exports = async function handler(req, res) {
     });
 
     await student.save();
+    await recordStudentActivity({
+      studentId: student._id,
+      usn: student.usn,
+      eventType: 'email_verified',
+      category: 'email',
+      status: 'success',
+      summary: 'Student verified their email address',
+      req
+    });
 
     console.log(`Email verified for student: ${student.usn}`);
 

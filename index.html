@@ -10,6 +10,10 @@
       } else {
         document.documentElement.setAttribute('data-theme', 'dark');
       }
+      var p = window.location.pathname || '';
+      if (p === '/admin' || p.indexOf('/admin/') === 0) {
+        document.documentElement.classList.add('scfc-admin-route');
+      }
     })();
   </script>
   <meta charset="UTF-8">
@@ -4047,6 +4051,11 @@
         background-clip: padding-box !important;
       }
     }
+    html.scfc-admin-route #authScreenOverlay,
+    html.scfc-admin-route #mainAppShell,
+    html.scfc-admin-route #loginQuotePill {
+      display: none !important;
+    }
   </style>
 </head>
 
@@ -4070,6 +4079,8 @@
     <div class="grain"></div>
     <div id="particles"></div>
   </div>
+
+  <div id="scfcAdminRoot" style="display:none;"></div>
 
   <div class="app" id="mainAppShell" style="display:none;">
     <div class="shell">
@@ -4243,6 +4254,17 @@
             <span id="syncStatusText" class="sync-label">Synced</span>
           </div>
 
+          <!-- ADMIN ANNOUNCEMENTS & NOTIFICATIONS BELL -->
+          <button class="icon-btn" id="studentNotifBellBtn" title="Announcements & Notifications"
+            onclick="openStudentNotifModal()" style="position:relative;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span id="studentNotifBadge"
+              style="display:none; position:absolute; top:-4px; right:-4px; min-width:17px; height:17px; border-radius:999px; background:#8B5CF6; color:#fff; font-size:10px; font-weight:800; align-items:center; justify-content:center; padding:0 4px;">0</span>
+          </button>
+
           <div class="profile-pill" onclick="switchView('profile')" title="User Profile">
             <div class="av">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"
@@ -4258,6 +4280,8 @@
             </svg>
           </div>
         </div>
+
+        <div id="studentMaintenanceBannerContainer"></div>
 
         <!-- VIEW 1: DASHBOARD / CALCULATOR -->
         <div id="view-dashboard" class="page-view active">
@@ -5911,6 +5935,27 @@
             </svg>
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STUDENT ANNOUNCEMENTS & NOTIFICATIONS MODAL -->
+  <div class="modal-overlay" id="studentNotifModal">
+    <div class="glass modal" style="width: 560px; max-width: 94vw;">
+      <div class="modal-head"
+        style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--glass-border); padding-bottom:12px; margin-bottom:14px;">
+        <div>
+          <h3 style="margin:0; font-size:19px; font-weight:700;">Announcements &amp; Notices</h3>
+          <p style="margin:3px 0 0; font-size:12.5px; color:var(--ink-soft);">Official updates from SCFC StudentOS Administration</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button class="btn btn-ghost" style="padding:5px 10px; font-size:12px;" onclick="markAllStudentNotifsRead()">Mark All Read</button>
+          <button onclick="closeStudentNotifModal()"
+            style="background:none; border:none; color:var(--ink-soft); font-size:22px; cursor:pointer; padding:0 4px;">&times;</button>
+        </div>
+      </div>
+      <div id="studentNotifList" style="max-height:62vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px;">
+        <p style="font-size:13px; color:var(--ink-soft);">Loading announcements...</p>
       </div>
     </div>
   </div>
@@ -7858,6 +7903,9 @@
           if (typeof loadOpenElectiveCatalogue === 'function') {
             loadOpenElectiveCatalogue(true);
           }
+          if (typeof loadStudentNotifications === "function") {
+            loadStudentNotifications();
+          }
         } catch (err) {
           console.error('Login submit error:', err);
           if (banner) {
@@ -8774,6 +8822,21 @@
       }
 
       function logoutStudent() {
+        try {
+          const prevToken = localStorage.getItem('scfc_session_token');
+          if (prevToken && navigator.onLine !== false) {
+            fetch('/api/telemetry/logout', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${prevToken}`
+              },
+              body: '{}',
+              keepalive: true
+            }).catch(() => {});
+          }
+        } catch (_) {}
+
         resetAuthenticatedState();
 
         // Close any open modal overlays to prevent frozen click backdrops
@@ -8797,6 +8860,37 @@
         switchAuthTab('login');
       }
 
+      async function bootstrapAdminRoute() {
+        document.documentElement.classList.add('scfc-admin-route');
+        const mainShell = document.getElementById('mainAppShell');
+        if (mainShell) mainShell.style.display = 'none';
+        const authOverlay = document.getElementById('authScreenOverlay');
+        if (authOverlay) authOverlay.classList.remove('open');
+        const adminRoot = document.getElementById('scfcAdminRoot');
+        if (adminRoot) adminRoot.style.display = 'block';
+
+        if (!document.getElementById('scfcAdminCss')) {
+          const link = document.createElement('link');
+          link.id = 'scfcAdminCss';
+          link.rel = 'stylesheet';
+          link.href = '/lib/scfc-admin.css?v=2';
+          document.head.appendChild(link);
+        }
+
+        if (!window.SCFCAdminApp) {
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = '/lib/scfc-admin.js?v=2';
+            script.onload = resolve;
+            script.onerror = reject;
+            document.body.appendChild(script);
+          });
+        }
+        if (window.SCFCAdminApp && typeof window.SCFCAdminApp.init === 'function') {
+          await window.SCFCAdminApp.init();
+        }
+      }
+
       async function checkSavedSession() {
         // Handle URL routes & tokens
         const urlParams = new URLSearchParams(window.location.search);
@@ -8804,6 +8898,11 @@
         const isEmailVerified = urlParams.get('emailVerified');
         const isEmailChanged = urlParams.get('emailChanged');
         const pathName = window.location.pathname || '';
+
+        if (pathName === '/admin' || pathName.startsWith('/admin/')) {
+          await bootstrapAdminRoute();
+          return;
+        }
 
         if (resetToken || pathName === '/reset-password') {
           if (resetToken) {
@@ -8873,6 +8972,9 @@
               document.getElementById('mainAppShell').style.display = 'block';
               if (typeof loadOpenElectiveCatalogue === 'function') {
                 loadOpenElectiveCatalogue(true);
+              }
+              if (typeof loadStudentNotifications === 'function') {
+                loadStudentNotifications();
               }
               requestAnimationFrame(() => {
                 checkAndPromptRecoveryEmail(data.student);
@@ -14827,6 +14929,200 @@
           authorEl.textContent = `— ${item.author}`;
         }
       };
+
+      /* =========================================================
+         STUDENT ANNOUNCEMENTS, MAINTENANCE BANNERS & TELEMETRY
+      ========================================================= */
+      let studentNotifState = { maintenanceBanners: [], notifications: [], unreadCount: 0 };
+
+      function escapeStudentNotifHtml(v) {
+        return String(v || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function sanitizeStudentAnnouncementHtml(raw) {
+        if (!raw) return '';
+        try {
+          const doc = new DOMParser().parseFromString(String(raw), 'text/html');
+          doc.querySelectorAll('script, style, iframe, object, embed').forEach(el => el.remove());
+          doc.querySelectorAll('*').forEach(el => {
+            for (const attr of Array.from(el.attributes)) {
+              if (attr.name.toLowerCase().startsWith('on') || String(attr.value).toLowerCase().includes('javascript:')) {
+                el.removeAttribute(attr.name);
+              }
+            }
+          });
+          return doc.body.innerHTML || '';
+        } catch (_) {
+          return escapeStudentNotifHtml(raw);
+        }
+      }
+
+      function renderStudentMaintenanceBanners(banners) {
+        const container = document.getElementById('studentMaintenanceBannerContainer');
+        if (!container) return;
+        const list = Array.isArray(banners) ? banners : [];
+        if (!list.length) {
+          container.innerHTML = '';
+          return;
+        }
+        container.innerHTML = list.map(b => {
+          const isOngoing = b.maintenanceStatus === 'ongoing';
+          const bg = isOngoing ? 'rgba(239, 68, 68, 0.14)' : 'rgba(245, 158, 11, 0.14)';
+          const border = isOngoing ? 'rgba(239, 68, 68, 0.42)' : 'rgba(245, 158, 11, 0.42)';
+          const label = isOngoing ? 'ONGOING MAINTENANCE' : 'SCHEDULED MAINTENANCE';
+          const services = Array.isArray(b.affectedServices) && b.affectedServices.length
+            ? ' • Affected: ' + escapeStudentNotifHtml(b.affectedServices.join(', '))
+            : '';
+          return `<div class="glass" style="margin-bottom:14px; padding:12px 16px; border:1px solid ${border}; background:${bg}; border-radius:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:13px;">⚠️ ${label}: ${escapeStudentNotifHtml(b.title)}</strong>
+              <span style="font-size:11px; color:var(--ink-soft);">${services}</span>
+            </div>
+            <div style="font-size:12.5px; color:var(--ink-soft); margin-top:6px;">${sanitizeStudentAnnouncementHtml(b.htmlContent || b.textContent)}</div>
+          </div>`;
+        }).join('');
+      }
+
+      function renderStudentNotifList() {
+        const badge = document.getElementById('studentNotifBadge');
+        const unread = Number(studentNotifState.unreadCount || 0);
+        if (badge) {
+          if (unread > 0) {
+            badge.textContent = unread > 99 ? '99+' : String(unread);
+            badge.style.display = 'flex';
+          } else {
+            badge.style.display = 'none';
+          }
+        }
+        const listEl = document.getElementById('studentNotifList');
+        if (!listEl) return;
+        const items = Array.isArray(studentNotifState.notifications) ? studentNotifState.notifications : [];
+        if (!items.length) {
+          listEl.innerHTML = '<p style="font-size:13px; color:var(--ink-soft); text-align:center; padding:24px 0;">No announcements or notices right now.</p>';
+          return;
+        }
+        listEl.innerHTML = items.map(n => {
+          const isUnread = !n.readAt;
+          const border = isUnread ? 'rgba(139, 92, 246, 0.45)' : 'var(--glass-border)';
+          const dt = n.publishAt
+            ? new Date(n.publishAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+            : '';
+          return `<div style="padding:12px 14px; border-radius:14px; border:1px solid ${border}; background:${isUnread ? 'rgba(139,92,246,0.08)' : 'rgba(255,255,255,0.03)'};">
+            <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
+              <div>
+                <div style="font-size:11px; color:var(--ink-soft); margin-bottom:2px;">${escapeStudentNotifHtml(n.category || 'Announcement')} • ${escapeStudentNotifHtml(dt)}</div>
+                <strong style="font-size:14px;">${escapeStudentNotifHtml(n.title)}</strong>
+              </div>
+              <div style="display:flex; gap:6px; flex-shrink:0;">
+                ${isUnread ? `<button class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="studentNotifAction('markRead','${escapeStudentNotifHtml(n.id)}')">Mark Read</button>` : ''}
+                <button class="btn btn-ghost" style="padding:3px 8px; font-size:11px;" onclick="studentNotifAction('dismiss','${escapeStudentNotifHtml(n.id)}')">Dismiss</button>
+              </div>
+            </div>
+            <div style="font-size:12.5px; color:var(--ink-soft); margin-top:6px; line-height:1.45;">${sanitizeStudentAnnouncementHtml(n.htmlContent || n.textContent)}</div>
+            ${n.actionUrl ? `<div style="margin-top:8px;"><a class="btn btn-primary" style="padding:5px 12px; font-size:11.5px; text-decoration:none; display:inline-block;" href="${escapeStudentNotifHtml(n.actionUrl)}" target="_blank" rel="noopener noreferrer">${escapeStudentNotifHtml(n.actionText || 'Open Link')}</a></div>` : ''}
+          </div>`;
+        }).join('');
+      }
+
+      async function loadStudentNotifications() {
+        const usn = (typeof state !== 'undefined' && state.usn) || localStorage.getItem('scfc_active_usn') || '';
+        const token = localStorage.getItem('scfc_session_token') || '';
+        if (!usn || !token || navigator.onLine === false) return;
+        try {
+          const { ok, data } = await safeFetchJson(`/api/student/${encodeURIComponent(usn)}?resource=notifications`);
+          if (ok && data && data.success) {
+            studentNotifState = {
+              maintenanceBanners: data.maintenanceBanners || [],
+              notifications: data.notifications || [],
+              unreadCount: Number(data.unreadCount || 0)
+            };
+            renderStudentMaintenanceBanners(studentNotifState.maintenanceBanners);
+            renderStudentNotifList();
+          }
+        } catch (_) {}
+      }
+
+      async function studentNotifAction(action, notificationId) {
+        const usn = (typeof state !== 'undefined' && state.usn) || localStorage.getItem('scfc_active_usn') || '';
+        if (!usn) return;
+        try {
+          const { ok, data } = await safeFetchJson(`/api/student/${encodeURIComponent(usn)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ resource: 'notifications', action, notificationId })
+          });
+          if (ok && data && data.success) {
+            studentNotifState = {
+              maintenanceBanners: data.maintenanceBanners || [],
+              notifications: data.notifications || [],
+              unreadCount: Number(data.unreadCount || 0)
+            };
+            renderStudentMaintenanceBanners(studentNotifState.maintenanceBanners);
+            renderStudentNotifList();
+          }
+        } catch (_) {}
+      }
+
+      function openStudentNotifModal() {
+        const modal = document.getElementById('studentNotifModal');
+        if (modal) modal.classList.add('open');
+        renderStudentNotifList();
+        loadStudentNotifications();
+      }
+      function closeStudentNotifModal() {
+        const modal = document.getElementById('studentNotifModal');
+        if (modal) modal.classList.remove('open');
+      }
+      function markAllStudentNotifsRead() {
+        studentNotifAction('markAllRead', '');
+      }
+
+      window.loadStudentNotifications = loadStudentNotifications;
+      window.openStudentNotifModal = openStudentNotifModal;
+      window.closeStudentNotifModal = closeStudentNotifModal;
+      window.markAllStudentNotifsRead = markAllStudentNotifsRead;
+      window.studentNotifAction = studentNotifAction;
+
+      // Non-blocking client error telemetry beacon (never impacts login or UI)
+      (function initClientErrorTelemetry() {
+        let sent = 0;
+        function postClientErr(payload) {
+          if (sent >= 5 || navigator.onLine === false) return;
+          sent++;
+          try {
+            fetch('/api/telemetry/client-error', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              keepalive: true
+            }).catch(() => {});
+          } catch (_) {}
+        }
+        window.addEventListener('error', function (e) {
+          postClientErr({
+            eventType: 'window_error',
+            message: (e && e.message) || 'Script error',
+            source: (e && e.filename) ? String(e.filename).slice(-80) : '',
+            lineno: e && e.lineno,
+            colno: e && e.colno,
+            route: window.location.pathname || '/'
+          });
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          const msg = (e && e.reason && e.reason.message) ? e.reason.message : String((e && e.reason) || 'Unhandled rejection');
+          postClientErr({
+            eventType: 'unhandled_rejection',
+            message: msg,
+            route: window.location.pathname || '/'
+          });
+        });
+      })();
+
       window.SCFCBackgroundManager = SCFCBackgroundManager;
 
       /* =========================================================
@@ -14936,7 +15232,7 @@
       });
 
       // PWA Service Worker Registration & Sync Status Listener
-      if ('serviceWorker' in navigator) {
+      if ('serviceWorker' in navigator && !window.location.pathname.startsWith('/admin')) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('/sw.js')
             .then(reg => console.log('[SW] Service Worker registered:', reg.scope))

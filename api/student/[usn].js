@@ -3,8 +3,38 @@ const Student = require('../../models/Student');
 const { authorizeStudentAccess, sanitizeStudent, parseJsonBody } = require('../../lib/auth-session');
 const handleOpenElectives = require('../../lib/open-electives-handler');
 const { validateNptelCourseList, applyNptelAction } = require('../../lib/nptel');
+const { handleAdminRequest } = require('../../lib/admin-handler');
+const { handleTelemetryRequest } = require('../../lib/telemetry-handler');
+const {
+  parseDeviceInfo,
+  touchStudentActivity,
+  upsertStudentTrackingStats,
+  recordStudentActivity,
+  recordApiMetric,
+  createCorrelationId
+} = require('../../lib/telemetry');
+const {
+  getStudentDashboardNotifications,
+  applyStudentNotificationAction
+} = require('../../lib/student-notifications');
 
 module.exports = async function handler(req, res) {
+  const isAdminRoute =
+    (req.query && req.query.__resource === 'admin') ||
+    String(req.url || '').startsWith('/api/admin');
+
+  if (isAdminRoute) {
+    return handleAdminRequest(req, res);
+  }
+
+  const isTelemetryRoute =
+    (req.query && req.query.__resource === 'telemetry') ||
+    String(req.url || '').startsWith('/api/telemetry');
+
+  if (isTelemetryRoute) {
+    return handleTelemetryRequest(req, res);
+  }
+
   const isOpenElectiveRoute =
     (req.query && req.query.__resource === 'open-electives') ||
     String(req.url || '').startsWith('/api/open-electives');
@@ -12,6 +42,9 @@ module.exports = async function handler(req, res) {
   if (isOpenElectiveRoute) {
     return handleOpenElectives(req, res);
   }
+
+  const startedAt = Date.now();
+  const correlationId = createCorrelationId();
 
   res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -45,10 +78,23 @@ module.exports = async function handler(req, res) {
 
     // GET /api/student/:usn
     if (req.method === 'GET') {
+      if (req.query && req.query.resource === 'notifications') {
+        const notifData = await getStudentDashboardNotifications(cleanUsn);
+        return res.status(200).json({ success: true, ...notifData });
+      }
       const student = await Student.findOne({ usn: cleanUsn });
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
       }
+      await touchStudentActivity(cleanUsn, req);
+      await recordApiMetric({
+        endpoint: '/api/student/:usn',
+        method: 'GET',
+        statusCode: 200,
+        latencyMs: Date.now() - startedAt,
+        usn: cleanUsn,
+        correlationId
+      });
       return res.status(200).json({ success: true, student: sanitizeStudent(student) });
     }
 
@@ -152,6 +198,22 @@ module.exports = async function handler(req, res) {
         }
         throw saveErr;
       }
+      await Promise.all([
+        upsertStudentTrackingStats({
+          usn: cleanUsn,
+          set: { lastActivityAt: new Date(), lastProfileUpdateAt: new Date() },
+          device: parseDeviceInfo(req),
+          eventLabel: 'sync_save'
+        }),
+        recordApiMetric({
+          endpoint: '/api/student/:usn',
+          method: 'PUT',
+          statusCode: 200,
+          latencyMs: Date.now() - startedAt,
+          usn: cleanUsn,
+          correlationId
+        })
+      ]);
       return res.status(200).json({ success: true, message: 'Data auto-saved successfully.', student: sanitizeStudent(student) });
     }
 
@@ -161,6 +223,13 @@ module.exports = async function handler(req, res) {
       const student = await Student.findOne({ usn: cleanUsn });
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
+      }
+      if (body && body.resource === 'notifications') {
+        const notifRes = await applyStudentNotificationAction(cleanUsn, body);
+        if (!notifRes.ok) {
+          return res.status(notifRes.status || 400).json({ success: false, message: notifRes.message });
+        }
+        return res.status(200).json({ success: true, ...notifRes });
       }
       if (body && body.resource === 'nptel') {
         const result = await applyNptelAction(student, body);
@@ -174,6 +243,17 @@ module.exports = async function handler(req, res) {
             ...(freshOnConflict ? { serverStudent: freshOnConflict } : {})
           });
         }
+        await Promise.all([
+          touchStudentActivity(cleanUsn, req),
+          recordApiMetric({
+            endpoint: '/api/student/:usn',
+            method: 'POST',
+            statusCode: result.status,
+            latencyMs: Date.now() - startedAt,
+            usn: cleanUsn,
+            correlationId
+          })
+        ]);
         return res.status(result.status).json({
           success: true,
           course: result.course || null,

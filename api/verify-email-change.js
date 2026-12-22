@@ -1,5 +1,6 @@
 const connectDB = require('../lib/mongodb');
 const Student = require('../models/Student');
+const { recordStudentActivity, upsertStudentTrackingStats, parseDeviceInfo } = require('../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -40,6 +41,18 @@ module.exports = async function handler(req, res) {
     });
 
     await student.save();
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: student.usn, set: { lastProfileUpdateAt: new Date() }, device: parseDeviceInfo(req), eventLabel: 'email_changed' }),
+      recordStudentActivity({
+        studentId: student._id,
+        usn: student.usn,
+        eventType: 'email_changed',
+        category: 'email',
+        status: 'success',
+        summary: 'Verified and completed email address change',
+        req
+      })
+    ]);
 
     console.log(`Email changed successfully for ${student.usn}: ${newEmail}`);
 

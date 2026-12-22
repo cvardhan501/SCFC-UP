@@ -2,6 +2,7 @@ const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
 const crypto = require('crypto');
 const { sendChangeEmailVerification } = require('../../lib/email');
+const { recordStudentActivity } = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -55,6 +56,15 @@ module.exports = async function handler(req, res) {
     });
 
     await student.save();
+    await recordStudentActivity({
+      studentId: student._id,
+      usn: cleanUsn,
+      eventType: 'email_change_request',
+      category: 'email',
+      status: 'info',
+      summary: 'Requested email address change verification',
+      req
+    });
 
     const emailResult = await sendChangeEmailVerification({
       toEmail: cleanNewEmail,

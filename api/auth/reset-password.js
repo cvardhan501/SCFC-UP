@@ -1,6 +1,12 @@
 const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
 const bcrypt = require('bcryptjs');
+const {
+  parseDeviceInfo,
+  upsertStudentTrackingStats,
+  recordStudentActivity,
+  recordSystemEvent
+} = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -41,6 +47,15 @@ module.exports = async function handler(req, res) {
     });
 
     if (!student) {
+      await recordSystemEvent({
+        category: 'auth',
+        severity: 'warn',
+        eventType: 'password_reset_invalid_token',
+        endpoint: '/api/auth/reset-password',
+        method: 'POST',
+        statusCode: 400,
+        message: 'Password reset attempted with invalid or expired token'
+      });
       return res.status(400).json({
         success: false,
         message: 'Invalid or expired password reset link. Please request a new one.'
@@ -66,6 +81,36 @@ module.exports = async function handler(req, res) {
     });
 
     await student.save();
+
+    const now = new Date();
+    await Promise.all([
+      upsertStudentTrackingStats({
+        usn: student.usn,
+        inc: { passwordChangeCount: 1 },
+        set: { lastPasswordResetAt: now },
+        device: parseDeviceInfo(req),
+        eventLabel: 'password_reset_success'
+      }),
+      recordStudentActivity({
+        studentId: student._id,
+        usn: student.usn,
+        eventType: 'password_reset_success',
+        category: 'password',
+        status: 'success',
+        summary: 'Account password reset successfully via email link',
+        req
+      }),
+      recordSystemEvent({
+        category: 'auth',
+        severity: 'info',
+        eventType: 'password_reset_success',
+        endpoint: '/api/auth/reset-password',
+        method: 'POST',
+        statusCode: 200,
+        usn: student.usn,
+        message: `Password reset completed for ${student.usn}`
+      })
+    ]);
 
     console.log(`Password reset completed for USN: ${student.usn}`);
 

@@ -4,6 +4,14 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { sendVerificationEmail } = require('../../lib/email');
 const { createSessionToken, sanitizeStudent } = require('../../lib/auth-session');
+const {
+  createCorrelationId,
+  parseDeviceInfo,
+  upsertStudentTrackingStats,
+  recordStudentActivity,
+  recordSystemEvent,
+  recordApiMetric
+} = require('../../lib/telemetry');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -19,6 +27,8 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
+  const startedAt = Date.now();
+  const correlationId = createCorrelationId();
   try {
     await connectDB();
 
@@ -79,7 +89,48 @@ module.exports = async function handler(req, res) {
       tasks: []
     });
 
+    const now = new Date();
+    const device = parseDeviceInfo(req);
     await newStudent.save();
+
+    await Promise.all([
+      upsertStudentTrackingStats({
+        usn: cleanUsn,
+        inc: { loginCount: 1 },
+        set: { firstLoginAt: now, lastLoginAt: now, lastActivityAt: now },
+        device,
+        eventLabel: 'register'
+      }),
+      recordStudentActivity({
+        studentId: newStudent._id,
+        usn: cleanUsn,
+        eventType: 'register',
+        category: 'auth',
+        status: 'success',
+        summary: 'Student account registered and initial session created',
+        req,
+        correlationId
+      }),
+      recordSystemEvent({
+        category: 'auth',
+        severity: 'info',
+        eventType: 'student_register',
+        endpoint: '/api/auth/register',
+        method: 'POST',
+        statusCode: 201,
+        usn: cleanUsn,
+        message: `New student registered: ${cleanUsn}`,
+        correlationId
+      }),
+      recordApiMetric({
+        endpoint: '/api/auth/register',
+        method: 'POST',
+        statusCode: 201,
+        latencyMs: Date.now() - startedAt,
+        usn: cleanUsn,
+        correlationId
+      })
+    ]);
 
     // Send verification email asynchronously via Resend if configured
     sendVerificationEmail({

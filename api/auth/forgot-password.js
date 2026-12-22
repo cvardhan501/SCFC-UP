@@ -2,6 +2,12 @@ const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
 const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../../lib/email');
+const {
+  parseDeviceInfo,
+  upsertStudentTrackingStats,
+  recordStudentActivity,
+  recordSystemEvent
+} = require('../../lib/telemetry');
 
 const rateLimitMap = new Map();
 
@@ -134,11 +140,20 @@ module.exports = async function handler(req, res) {
 
       if (!emailResult.success) {
         console.error(`❌ Failed to send password reset email to ${cleanUsn}:`, emailResult.error);
+        await Promise.all([
+          upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1, failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_failed' }),
+          recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'failed', severity: 'error', summary: 'Password reset requested (with pending email) but email delivery failed', req })
+        ]);
         return res.status(500).json({
           success: false,
           message: emailResult.error || 'Unable to send reset email right now. Please try again later.'
         });
       }
+
+      await Promise.all([
+        upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_request' }),
+        recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'success', summary: 'Password reset link requested (with pending email)', req })
+      ]);
 
       return res.json({
         success: true,
@@ -160,6 +175,11 @@ module.exports = async function handler(req, res) {
     // CASE 2 — USN EXISTS AND DATABASE ALREADY HAS AN EMAIL
     if (!cleanEmail || cleanEmail !== storedEmail) {
       console.log(`Forgot password email mismatch attempt for USN: ${cleanUsn}, Email: ${cleanEmail}`);
+      await Promise.all([
+        upsertStudentTrackingStats({ usn: cleanUsn, inc: { failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'password_reset_failed' }),
+        recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'password_reset_failed', category: 'password', status: 'failed', severity: 'warn', summary: 'Password reset failed (email did not match account)', req }),
+        recordSystemEvent({ category: 'auth', severity: 'warn', eventType: 'forgot_password_mismatch', endpoint: '/api/auth/forgot-password', method: 'POST', statusCode: 400, usn: cleanUsn, message: `Forgot password email mismatch for ${cleanUsn}` })
+      ]);
       return res.status(400).json({
         success: false,
         match: false,
@@ -186,12 +206,21 @@ module.exports = async function handler(req, res) {
 
     if (!emailResult.success) {
       console.error(`❌ Failed to send password reset email to ${cleanUsn}:`, emailResult.error);
+      await Promise.all([
+        upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1, failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_failed' }),
+        recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'failed', severity: 'error', summary: 'Password reset requested but email delivery failed', req })
+      ]);
       return res.status(500).json({
         success: false,
         match: true,
         message: emailResult.error || 'Unable to send reset email right now. Please try again later.'
       });
     }
+
+    await Promise.all([
+      upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_request' }),
+      recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'success', summary: 'Password reset link requested and dispatched', req })
+    ]);
 
     return res.json({
       success: true,
