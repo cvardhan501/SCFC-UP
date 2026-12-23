@@ -3,7 +3,7 @@
    Version: 5.0.0
    ========================================================= */
 
-const CACHE_NAME = 'scfc-app-shell-v5.7';
+const CACHE_NAME = 'scfc-app-shell-v5.8';
 
 const STATIC_ASSETS = [
   '/',

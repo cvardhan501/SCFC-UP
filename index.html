@@ -4106,16 +4106,10 @@
             </svg>
             <span class="label">Dashboard</span>
           </a>
-          <a class="dock-item" data-view="calculator" onclick="switchView('calculator')">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <rect x="4" y="3" width="16" height="18" rx="3" />
-              <path d="M8 8h8M8 12h2m3 0h2M8 16h2m3 0h2" />
-            </svg>
-            <span class="label">Calculator</span>
-          </a>
           <a class="dock-item" id="navAddSubjects">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M12 5v14M5 12h14" />
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
             </svg>
             <span class="label">Add Subjects</span>
           </a>
@@ -5648,16 +5642,10 @@
       </svg>
       <span>Dashboard</span>
     </div>
-    <div class="mnav-item" data-view="calculator" onclick="switchView('calculator')">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-        <rect x="4" y="3" width="16" height="18" rx="3" />
-        <path d="M8 8h8M8 12h2m3 0h2M8 16h2m3 0h2" />
-      </svg>
-      <span>Calculator</span>
-    </div>
     <div class="mnav-item" id="mnavAddSubjects" onclick="openModal()">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-        <path d="M12 5v14M5 12h14" />
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
       </svg>
       <span>Add Subjects</span>
     </div>
@@ -6957,7 +6945,7 @@
       });
 
       const TRACKER_CURRICULUM_REQUIREMENTS = Object.freeze({
-        'School Core': 59,
+        'School Core': 44,
         'Program Core': 41,
         'English': 2,
         'Electrical & Electronics': 4,
@@ -7084,7 +7072,7 @@
         'A2', 'TA2', 'A2+TA2',
         'B2', 'TB2', 'B2+TB2',
         'C2', 'TC2', 'C2+TC2',
-        'D1', 'D2', 'E1', 'E2', 'F1', 'F2', 'G1', 'G2',
+        'D1', 'D1+TA1', 'D2', 'D2+TA2', 'E1', 'E2', 'F1', 'F2', 'F2+TB2', 'G1', 'G2',
         'TD1', 'TD2'
       ];
       const LAB_SLOTS = [
@@ -8866,6 +8854,10 @@
         if (mainShell) mainShell.style.display = 'none';
         const authOverlay = document.getElementById('authScreenOverlay');
         if (authOverlay) authOverlay.classList.remove('open');
+        document.querySelectorAll('.mobile-bottomnav, #fabAdd, #mobileMenuModal').forEach(el => {
+          el.style.display = 'none';
+          el.setAttribute('aria-hidden', 'true');
+        });
         const adminRoot = document.getElementById('scfcAdminRoot');
         if (adminRoot) adminRoot.style.display = 'block';
 
@@ -8873,14 +8865,14 @@
           const link = document.createElement('link');
           link.id = 'scfcAdminCss';
           link.rel = 'stylesheet';
-          link.href = '/lib/scfc-admin.css?v=2';
+          link.href = '/lib/scfc-admin.css?v=3';
           document.head.appendChild(link);
         }
 
         if (!window.SCFCAdminApp) {
           await new Promise((resolve, reject) => {
             const script = document.createElement('script');
-            script.src = '/lib/scfc-admin.js?v=2';
+            script.src = '/lib/scfc-admin.js?v=3';
             script.onload = resolve;
             script.onerror = reject;
             document.body.appendChild(script);
@@ -12121,11 +12113,11 @@
 
             adminRowsHtml += `<tr style="border-bottom:1px solid var(--glass-border);">
             <!-- Forenoon Slot Bar -->
-            <td style="padding:6px; font-weight:800; ${!fnHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--indigo); background:rgba(56,189,248,0.05);'}">${pair.fn}${summerMode ? '<br><small style="font-size:9px;">FN</small>' : ''}</td>
+            <td style="padding:6px; font-weight:800; ${!fnHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--indigo); background:rgba(56,189,248,0.05);'}">${pair.fn}</td>
             <td style="padding:6px; ${!fnHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">${fnDateInput}</td>
             <td style="padding:6px; border-right:2px solid var(--glass-border); ${!fnHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">${fnDayBadge}</td>
             <!-- Afternoon Slot Bar -->
-            <td style="padding:6px; font-weight:800; ${!anHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--purple); background:rgba(245,158,11,0.05);'}">${pair.an}${summerMode ? '<br><small style="font-size:9px;">AN</small>' : ''}</td>
+            <td style="padding:6px; font-weight:800; ${!anHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--purple); background:rgba(245,158,11,0.05);'}">${pair.an}</td>
             <td style="padding:6px; ${!anHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">${anDateInput}</td>
             <td style="padding:6px; ${!anHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">${anDayBadge}</td>
           </tr>`;
@@ -12148,11 +12140,11 @@
             const anDateVal = (anMatches.find(m => m.dateVal) ? anMatches.find(m => m.dateVal).dateVal : null) || caSchedule[pair.an];
 
             const fnCourseInfo = fnHasCourse
-              ? fnMatches.map(m => `<strong>${escapeHtmlClient(m.course.code)}</strong> <span class="badge-sm" style="background:rgba(56,189,248,0.16); color:#38BDF8; font-size:9px;">FN</span>${m.hasDateConflict ? ' <span class="badge-sm" style="background:#EF4444; color:#fff; font-size:9px;">Conflict</span>' : ''}<br><small style="color:var(--ink-soft);">${escapeHtmlClient(m.course.name)}</small><div><button type="button" class="btn btn-ghost" style="padding:1px 6px; font-size:10px; margin-top:3px;" onclick="adjustCourseExamDate('${caTab}', '${escapeHtmlClient(m.course.code)}')">Adjust Date</button></div>`).join('<hr style="margin:4px 0; border:0; border-top:1px dashed var(--glass-border);"/>')
+              ? fnMatches.map(m => `<strong>${escapeHtmlClient(m.course.code)}</strong>${m.hasDateConflict ? ' <span class="badge-sm" style="background:#EF4444; color:#fff; font-size:9px;">Conflict</span>' : ''}<br><small style="color:var(--ink-soft);">${escapeHtmlClient(m.course.name)}</small><div><button type="button" class="btn btn-ghost" style="padding:1px 6px; font-size:10px; margin-top:3px;" onclick="adjustCourseExamDate('${caTab}', '${escapeHtmlClient(m.course.code)}')">Adjust Date</button></div>`).join('<hr style="margin:4px 0; border:0; border-top:1px dashed var(--glass-border);"/>')
               : '<span class="badge-sm" style="background:#EF4444; color:#ffffff; font-weight:800; padding:4px 10px; border-radius:20px; display:inline-block; font-size:11px; letter-spacing:0.05em; text-transform:uppercase;">No Course</span>';
 
             const anCourseInfo = anHasCourse
-              ? anMatches.map(m => `<strong>${escapeHtmlClient(m.course.code)}</strong> <span class="badge-sm" style="background:rgba(245,158,11,0.16); color:#F59E0B; font-size:9px;">AN</span>${m.hasDateConflict ? ' <span class="badge-sm" style="background:#EF4444; color:#fff; font-size:9px;">Conflict</span>' : ''}<br><small style="color:var(--ink-soft);">${escapeHtmlClient(m.course.name)}</small><div><button type="button" class="btn btn-ghost" style="padding:1px 6px; font-size:10px; margin-top:3px;" onclick="adjustCourseExamDate('${caTab}', '${escapeHtmlClient(m.course.code)}')">Adjust Date</button></div>`).join('<hr style="margin:4px 0; border:0; border-top:1px dashed var(--glass-border);"/>')
+              ? anMatches.map(m => `<strong>${escapeHtmlClient(m.course.code)}</strong>${m.hasDateConflict ? ' <span class="badge-sm" style="background:#EF4444; color:#fff; font-size:9px;">Conflict</span>' : ''}<br><small style="color:var(--ink-soft);">${escapeHtmlClient(m.course.name)}</small><div><button type="button" class="btn btn-ghost" style="padding:1px 6px; font-size:10px; margin-top:3px;" onclick="adjustCourseExamDate('${caTab}', '${escapeHtmlClient(m.course.code)}')">Adjust Date</button></div>`).join('<hr style="margin:4px 0; border:0; border-top:1px dashed var(--glass-border);"/>')
               : '<span class="badge-sm" style="background:#EF4444; color:#ffffff; font-weight:800; padding:4px 10px; border-radius:20px; display:inline-block; font-size:11px; letter-spacing:0.05em; text-transform:uppercase;">No Course</span>';
 
             const renderDatesCell = (matches, fallbackDateVal, colorHex, bgRgba) => {
@@ -12169,13 +12161,13 @@
 
             studentRowsHtml += `<tr style="border-bottom:1px solid var(--glass-border);">
             <!-- Forenoon Slot Bar -->
-            <td style="padding:6px; font-weight:800; ${!fnHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--indigo); background:rgba(56,189,248,0.05);'}">${pair.fn}${summerMode ? '<br><small style="font-size:9px;">FN</small>' : ''}</td>
+            <td style="padding:6px; font-weight:800; ${!fnHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--indigo); background:rgba(56,189,248,0.05);'}">${pair.fn}</td>
             <td style="padding:6px; text-align:left; ${!fnHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">${fnCourseInfo}</td>
             <td style="padding:6px; border-right:2px solid var(--glass-border); ${!fnHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">
               ${renderDatesCell(fnMatches, fnDateVal, '#38BDF8', 'rgba(56,189,248,0.12)')}
             </td>
             <!-- Afternoon Slot Bar -->
-            <td style="padding:6px; font-weight:800; ${!anHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--purple); background:rgba(245,158,11,0.05);'}">${pair.an}${summerMode ? '<br><small style="font-size:9px;">AN</small>' : ''}</td>
+            <td style="padding:6px; font-weight:800; ${!anHasCourse ? 'color:#ffffff; background:#EF4444;' : 'color:var(--purple); background:rgba(245,158,11,0.05);'}">${pair.an}</td>
             <td style="padding:6px; text-align:left; ${!anHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">${anCourseInfo}</td>
             <td style="padding:6px; ${!anHasCourse ? 'background:rgba(239,68,68,0.22); border-top:1px solid rgba(239,68,68,0.4); border-bottom:1px solid rgba(239,68,68,0.4);' : ''}">
               ${renderDatesCell(anMatches, anDateVal, '#F59E0B', 'rgba(245,158,11,0.12)')}
@@ -12948,7 +12940,7 @@
             </td>
             <!-- Forenoon Date & Day -->
             <td style="padding:2.5px 5px; border-right:2px solid #3B82F6; border-bottom:1px solid #cbd5e1; text-align:center; width:120px; ${!fnMatch ? 'background:#fef2f2;' : ''}">
-              ${fnMatch && fnMatch.dateVal ? `<strong style="font-size:9.5px; color:#000000; display:block;">${fnMatch.formattedDate}</strong><span style="font-size:8px; color:#334155;">${fnMatch.dayName} (FN)</span>` : '<span style="color:#64748b; font-style:italic; font-size:8px; font-weight:500;">Unscheduled</span>'}
+              ${fnMatch && fnMatch.dateVal ? `<strong style="font-size:9.5px; color:#000000; display:block;">${fnMatch.formattedDate}</strong><span style="font-size:8px; color:#334155;">${fnMatch.dayName}</span>` : '<span style="color:#64748b; font-style:italic; font-size:8px; font-weight:500;">Unscheduled</span>'}
             </td>
 
             <!-- Afternoon Slot -->
@@ -12959,7 +12951,7 @@
             </td>
             <!-- Afternoon Date & Day -->
             <td style="padding:2.5px 5px; border-bottom:1px solid #cbd5e1; text-align:center; width:120px; ${!anMatch ? 'background:#fef2f2;' : ''}">
-              ${anMatch && anMatch.dateVal ? `<strong style="font-size:9.5px; color:#000000; display:block;">${anMatch.formattedDate}</strong><span style="font-size:8px; color:#334155;">${anMatch.dayName} (AN)</span>` : '<span style="color:#64748b; font-style:italic; font-size:8px; font-weight:500;">Unscheduled</span>'}
+              ${anMatch && anMatch.dateVal ? `<strong style="font-size:9.5px; color:#000000; display:block;">${anMatch.formattedDate}</strong><span style="font-size:8px; color:#334155;">${anMatch.dayName}</span>` : '<span style="color:#64748b; font-style:italic; font-size:8px; font-weight:500;">Unscheduled</span>'}
             </td>
           </tr>`;
         });
@@ -15133,12 +15125,13 @@
     </script>
     <script>
       (function rebuildMobileNav() {
+        const p = window.location.pathname || '';
+        if (p === '/admin' || p.indexOf('/admin/') === 0) return;
         const bottom = document.querySelector('.mobile-bottomnav');
         if (!bottom) return;
 
         const navItems = [
           { id: 'dashboard', label: 'Dashboard' },
-          { id: 'calculator', label: 'Calculator' },
           { id: 'addsubjects', label: 'Add Subjects', isModal: true },
           { id: 'semester', label: 'Semester' },
           { id: 'timetable', label: 'Timetable' },
@@ -15167,9 +15160,7 @@
           }
 
           let dock = null;
-          if (item.id === 'calculator') {
-            dock = document.querySelector('.dock-item[data-view="calculator"]');
-          } else if (item.isModal) {
+          if (item.isModal) {
             dock = document.getElementById('navAddSubjects');
           } else {
             dock = document.querySelector(`.dock-item[data-view="${item.id}"]`);

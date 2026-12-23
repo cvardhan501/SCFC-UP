@@ -5,26 +5,55 @@
 
 html.scfc-admin-route #authScreenOverlay,
 html.scfc-admin-route #mainAppShell,
-html.scfc-admin-route #loginQuotePill {
+html.scfc-admin-route #loginQuotePill,
+html.scfc-admin-route .mobile-bottomnav,
+html.scfc-admin-route #fabAdd,
+html.scfc-admin-route .fab,
+html.scfc-admin-route #mobileMenuModal,
+html.scfc-admin-route #studentNotifModal,
+html.scfc-admin-route #scfcBgSelectorModal {
   display: none !important;
 }
 
+html.scfc-admin-route {
+  height: auto !important;
+  min-height: 100% !important;
+  min-height: 100dvh !important;
+  overflow-x: clip !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+
 html.scfc-admin-route body {
+  height: auto !important;
+  min-height: 100% !important;
+  min-height: 100dvh !important;
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
   background: radial-gradient(circle at 18% 12%, rgba(88, 76, 224, 0.24), transparent 45%),
               radial-gradient(circle at 85% 20%, rgba(56, 189, 248, 0.14), transparent 40%),
-              #070b1a;
+              #070b1a !important;
 }
 
 html.scfc-admin-route:not([data-theme="dark"]) body {
-  background: linear-gradient(135deg, #eef4ff 0%, #e5ecff 100%);
+  background: linear-gradient(135deg, #eef4ff 0%, #e5ecff 100%) !important;
+}
+
+html.scfc-admin-route.adm-drawer-open,
+html.scfc-admin-route.adm-drawer-open body {
+  overflow: hidden !important;
 }
 
 #scfcAdminRoot {
   position: relative;
   z-index: 5;
   min-height: 100vh;
+  min-height: 100dvh;
   color: #f1f5f9;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  width: 100%;
   max-width: 100%;
   overflow-x: clip;
 }
@@ -177,6 +206,7 @@ html:not([data-theme="dark"]) .adm-banner.success { color: #166534; }
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
   gap: 18px;
   padding: 16px;
   max-width: 1700px;
@@ -193,6 +223,7 @@ html:not([data-theme="dark"]) .adm-banner.success { color: #166534; }
   position: sticky;
   top: 16px;
   height: calc(100vh - 32px);
+  height: calc(100dvh - 32px);
   border-radius: 20px;
   background: var(--adm-sidebar-bg);
   border: 1px solid var(--adm-border);
@@ -203,6 +234,8 @@ html:not([data-theme="dark"]) .adm-banner.success { color: #166534; }
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   transition: opacity 0.2s ease, transform 0.25s ease;
 }
 
@@ -221,6 +254,7 @@ html:not([data-theme="dark"]) .adm-banner.success { color: #166534; }
   border-bottom: 1px solid var(--adm-border);
   margin-bottom: 14px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .adm-brand-mark {
@@ -248,7 +282,7 @@ html:not([data-theme="dark"]) .adm-banner.success { color: #166534; }
   color: var(--adm-muted);
 }
 
-.adm-nav-group { margin-bottom: 8px; }
+.adm-nav-group { margin-bottom: 8px; flex-shrink: 0; }
 
 .adm-nav-parent {
   width: 100%;
@@ -333,6 +367,7 @@ html:not([data-theme="dark"]) .adm-subnav-item.active {
   font-size: 11px;
   color: var(--adm-muted);
   line-height: 1.45;
+  flex-shrink: 0;
 }
 
 /* ---------- Main Area & Topbar ---------- */
@@ -341,9 +376,13 @@ html:not([data-theme="dark"]) .adm-subnav-item.active {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  min-height: 0;
 }
 
 .adm-topbar {
+  position: sticky;
+  top: 12px;
+  z-index: 40;
   padding: 12px 18px;
   border-radius: 16px;
   background: var(--adm-surface);
@@ -705,6 +744,9 @@ html:not([data-theme="dark"]) .adm-quick-btn {
   position: relative;
   width: 100%;
   min-height: 190px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 .adm-chart-tooltip {
@@ -826,7 +868,13 @@ html:not([data-theme="dark"]) .adm-badge.error,
 html:not([data-theme="dark"]) .adm-badge.inactive,
 html:not([data-theme="dark"]) .adm-badge.failed { color: #b91c1c; }
 
-.adm-table-wrap { width: 100%; overflow-x: auto; }
+.adm-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+}
 
 .adm-table {
   width: 100%;
@@ -1187,12 +1235,20 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
 .adm-mobile-backdrop { display: none; }
 
 #scfcAdminRoot .modal-overlay {
-  padding: 14px;
+  padding: 12px;
   z-index: 120;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  align-items: flex-start;
 }
 
 #scfcAdminRoot .modal-overlay .adm-card {
+  margin: auto;
   max-width: 100% !important;
+  max-height: calc(100dvh - 24px) !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* ---------- Responsive Breakpoints ---------- */
@@ -1210,9 +1266,17 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
 /* Tablet (768px - 1023px) & Smaller: Slide-in Drawer */
 @media (max-width: 1023px) {
   .adm-shell {
-    grid-template-columns: 1fr !important;
+    display: flex !important;
+    flex-direction: column;
+    min-height: 100dvh;
+    height: auto;
     padding: 12px;
     gap: 12px;
+  }
+  .adm-main {
+    flex: 1 0 auto;
+    min-height: 0;
+    width: 100%;
   }
   .adm-sidebar {
     position: fixed;
@@ -1220,14 +1284,25 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
     left: 10px;
     bottom: 10px;
     width: min(284px, calc(100vw - 24px));
-    height: auto;
+    height: calc(100dvh - 20px);
+    max-height: calc(100dvh - 20px);
     z-index: 105;
     transform: translateX(-115%);
     opacity: 1 !important;
     pointer-events: none !important;
     padding: 16px 12px !important;
+    overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+  }
+  .adm-brand {
+    position: sticky;
+    top: -16px;
+    margin-top: -16px;
+    padding-top: 16px;
+    background: var(--adm-sidebar-bg);
+    z-index: 2;
   }
   .adm-shell.mobile-open .adm-sidebar {
     transform: translateX(0);
@@ -1245,7 +1320,10 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
     display: inline-flex;
   }
   .adm-topbar {
-    padding: 11px 14px;
+    position: sticky;
+    top: 8px;
+    z-index: 40;
+    padding: 10px 14px;
     gap: 10px;
   }
   .adm-kv-grid, .adm-field-grid { grid-template-columns: 1fr; }
@@ -1253,6 +1331,10 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
 }
 
 /* Large Mobile (481px - 767px) */
+@media (max-width: 900px) {
+  .adm-table { min-width: 620px; }
+}
+
 @media (max-width: 767px) {
   .adm-desktop-only { display: none; }
   .adm-mobile-cards { display: flex; }
@@ -1298,7 +1380,12 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
 }
 
 /* Standard Mobile (375px - 480px) */
+@media (max-width: 560px) {
+  .adm-svg-chart-box svg { min-width: 460px; }
+}
+
 @media (max-width: 480px) {
+  .adm-topbar { top: 6px; padding: 9px 11px; gap: 7px; }
   .adm-shell { padding: 10px; gap: 10px; }
   .adm-kpi-row-4, .adm-kpi-row-6, .adm-kpi-row-2 { grid-template-columns: 1fr; }
   .adm-pill-btn { padding: 6px 10px; font-size: 11.5px; }

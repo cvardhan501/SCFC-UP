@@ -22,6 +22,11 @@ const AdminConfigSchema = new mongoose.Schema({
     required: true,
     select: false
   },
+  sessionSecret: {
+    type: String,
+    default: '',
+    select: false
+  },
   pinSetAt: {
     type: Date,
     default: Date.now
