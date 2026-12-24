@@ -215,6 +215,14 @@ module.exports = async function handler(req, res) {
       });
     }
 
+    if (student.isDeleted || student.accountStatus === 'deleted') {
+      return res.status(403).json({
+        success: false,
+        deleted: true,
+        code: 'ACCOUNT_DELETED',
+        message: 'This account has been deleted and cannot reset its password during recovery.'
+      });
+    }
     if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
       return res.status(403).json({
         success: false,

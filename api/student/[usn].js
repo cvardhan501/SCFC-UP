@@ -157,9 +157,17 @@ module.exports = async function handler(req, res) {
     // GET /api/student/:usn
     if (req.method === 'GET') {
       if (req.query && req.query.resource === 'notifications') {
-        const statusDoc = await Student.findOne({ usn: cleanUsn }).select('accountStatus suspensionReason').lean();
+        const statusDoc = await Student.findOne({ usn: cleanUsn }).select('isDeleted accountStatus suspensionReason').lean();
         if (!statusDoc) {
           return res.status(404).json({ success: false, message: 'Student not found.' });
+        }
+        if (statusDoc.isDeleted || statusDoc.accountStatus === 'deleted') {
+          return res.status(403).json({
+            success: false,
+            deleted: true,
+            code: 'ACCOUNT_DELETED',
+            message: 'This account has been deleted and is currently unavailable.'
+          });
         }
         if (statusDoc.accountStatus === 'suspended' || statusDoc.accountStatus === 'archived') {
           return res.status(403).json({
@@ -170,11 +178,24 @@ module.exports = async function handler(req, res) {
           });
         }
         const notifData = await getStudentDashboardNotifications(cleanUsn);
-        return res.status(200).json({ success: true, ...notifData });
+        let academicOverlay = null;
+        try {
+          const { getPublishedStudentAcademicOverlay } = require('../../lib/admin-academic-mgmt');
+          academicOverlay = await getPublishedStudentAcademicOverlay();
+        } catch (_) {}
+        return res.status(200).json({ success: true, ...notifData, ...(academicOverlay ? { academicOverlay } : {}) });
       }
       const student = await Student.findOne({ usn: cleanUsn });
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
+      }
+      if (student.isDeleted || student.accountStatus === 'deleted') {
+        return res.status(403).json({
+          success: false,
+          deleted: true,
+          code: 'ACCOUNT_DELETED',
+          message: 'This account has been deleted and is currently unavailable.'
+        });
       }
       if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
         return res.status(403).json({
@@ -214,6 +235,14 @@ module.exports = async function handler(req, res) {
       const student = await Student.findOne({ usn: cleanUsn });
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
+      }
+      if (student.isDeleted || student.accountStatus === 'deleted') {
+        return res.status(403).json({
+          success: false,
+          deleted: true,
+          code: 'ACCOUNT_DELETED',
+          message: 'This account has been deleted and is currently unavailable.'
+        });
       }
       if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
         return res.status(403).json({
@@ -346,6 +375,14 @@ module.exports = async function handler(req, res) {
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
       }
+      if (student.isDeleted || student.accountStatus === 'deleted') {
+        return res.status(403).json({
+          success: false,
+          deleted: true,
+          code: 'ACCOUNT_DELETED',
+          message: 'This account has been deleted and is currently unavailable.'
+        });
+      }
       if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
         return res.status(403).json({
           success: false,
@@ -374,8 +411,19 @@ module.exports = async function handler(req, res) {
             ...(freshOnConflict ? { serverStudent: freshOnConflict } : {})
           });
         }
+        const actionType = body && body.action ? String(body.action).toLowerCase() : 'update';
         await Promise.all([
           touchStudentActivity(cleanUsn, req),
+          recordStudentActivity({
+            studentId: student._id,
+            usn: cleanUsn,
+            eventType: `nptel_${actionType}`,
+            category: 'academic',
+            status: 'success',
+            summary: `NPTEL course ${actionType}: ${(result.course && result.course.courseName) || body.courseCode || 'updated'}`,
+            req,
+            correlationId
+          }),
           recordApiMetric({
             endpoint: '/api/student/:usn',
             method: 'POST',

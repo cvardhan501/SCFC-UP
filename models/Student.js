@@ -182,8 +182,50 @@ const StudentSchema = new mongoose.Schema({
   },
   accountStatus: {
     type: String,
-    enum: ['active', 'suspended', 'archived'],
+    enum: ['active', 'suspended', 'deleted', 'archived'],
     default: 'active'
+  },
+  isDeleted: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
+  deletedAt: {
+    type: Date,
+    default: null,
+    index: true
+  },
+  deletedBy: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 80
+  },
+  deletionReason: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 500
+  },
+  restoreUntil: {
+    type: Date,
+    default: null,
+    index: true
+  },
+  preDeletionStatus: {
+    type: String,
+    enum: ['active', 'suspended', 'archived', ''],
+    default: ''
+  },
+  restoredAt: {
+    type: Date,
+    default: null
+  },
+  restoredBy: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 80
   },
   department: {
     type: String,
@@ -286,6 +328,7 @@ const StudentSchema = new mongoose.Schema({
       deviceType: { type: String, default: 'Unknown' },
       firstSeenAt: { type: Date, default: Date.now },
       lastSeenAt: { type: Date, default: Date.now },
+      lastLoginAt: { type: Date, default: null },
       lastEvent: { type: String, default: '' }
     }],
     default: []

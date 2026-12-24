@@ -9332,23 +9332,32 @@
           const link = document.createElement('link');
           link.id = 'scfcAdminCss';
           link.rel = 'stylesheet';
-          link.href = '/lib/scfc-admin.css?v=4';
+          link.href = '/lib/scfc-admin.css?v=6';
           document.head.appendChild(link);
         }
 
         if (!window.SCFCAdminMgmt) {
           await new Promise((resolve, reject) => {
             const scriptMgmt = document.createElement('script');
-            scriptMgmt.src = '/lib/scfc-admin-mgmt.js?v=2';
+            scriptMgmt.src = '/lib/scfc-admin-mgmt.js?v=5';
             scriptMgmt.onload = resolve;
             scriptMgmt.onerror = reject;
             document.body.appendChild(scriptMgmt);
           });
         }
+        if (!window.SCFCAdminSections) {
+          await new Promise((resolve, reject) => {
+            const scriptSec = document.createElement('script');
+            scriptSec.src = '/lib/scfc-admin-sections.js?v=1';
+            scriptSec.onload = resolve;
+            scriptSec.onerror = reject;
+            document.body.appendChild(scriptSec);
+          });
+        }
         if (!window.SCFCAdminApp) {
           await new Promise((resolve, reject) => {
             const script = document.createElement('script');
-            script.src = '/lib/scfc-admin.js?v=4';
+            script.src = '/lib/scfc-admin.js?v=7';
             script.onload = resolve;
             script.onerror = reject;
             document.body.appendChild(script);
@@ -11894,7 +11903,21 @@
       function getWorkingSaturdayForDate(dateStr) {
         if (!dateStr) return null;
         const workingSats = getSemWorkingSaturdays(getActiveSemesterId());
-        return workingSats.find(w => w.date === dateStr) || null;
+        const custom = workingSats.find(w => w.date === dateStr);
+        if (custom) return custom;
+        const overlay = window.scfcAdminAcademicOverlay;
+        if (overlay && Array.isArray(overlay.workingDays)) {
+          const adminWd = overlay.workingDays.find(w => w.startDate <= dateStr && w.endDate >= dateStr);
+          if (adminWd) {
+            return {
+              date: dateStr,
+              title: adminWd.title,
+              followsDay: adminWd.description || 'Monday',
+              isAdminPublished: true
+            };
+          }
+        }
+        return null;
       }
 
       function getHolidayInfoForDate(dateStr) {
@@ -11903,6 +11926,13 @@
         const foundCustom = holidays.find(h => h.date === dateStr);
         if (foundCustom) {
           return { title: foundCustom.title, isCustom: true };
+        }
+        const overlay = window.scfcAdminAcademicOverlay;
+        if (overlay && Array.isArray(overlay.holidays)) {
+          const adminHol = overlay.holidays.find(h => h.startDate <= dateStr && h.endDate >= dateStr);
+          if (adminHol) {
+            return { title: adminHol.title, isCustom: true, isAdminPublished: true };
+          }
         }
         const parts = dateStr.split('-');
         if (parts.length === 3) {
@@ -15535,6 +15565,9 @@
               notifications: data.notifications || [],
               unreadCount: Number(data.unreadCount || 0)
             };
+            if (data.academicOverlay) {
+              window.scfcAdminAcademicOverlay = data.academicOverlay;
+            }
             renderStudentMaintenanceBanners(studentNotifState.maintenanceBanners);
             renderStudentNotifList();
           }
@@ -15556,6 +15589,9 @@
               notifications: data.notifications || [],
               unreadCount: Number(data.unreadCount || 0)
             };
+            if (data.academicOverlay) {
+              window.scfcAdminAcademicOverlay = data.academicOverlay;
+            }
             renderStudentMaintenanceBanners(studentNotifState.maintenanceBanners);
             renderStudentNotifList();
           }

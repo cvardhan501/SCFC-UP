@@ -96,6 +96,9 @@ module.exports = async function handler(req, res) {
     if (!student || student.password) {
       return res.status(400).json({ success: false, message: 'Invalid request.' });
     }
+    if (student.isDeleted || student.accountStatus === 'deleted' || student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+      return res.status(403).json({ success: false, message: 'Account is currently restricted.' });
+    }
 
     const hashed = await bcrypt.hash(password, 10);
     await Student.updateOne({ usn: cleanUsn }, { $set: { password: hashed } });

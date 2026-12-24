@@ -97,6 +97,9 @@ module.exports = async function handler(req, res) {
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student account not found.' });
     }
+    if (student.isDeleted || student.accountStatus === 'deleted' || student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+      return res.status(403).json({ success: false, message: 'Account is currently restricted.' });
+    }
 
     if (student.email && student.email.toLowerCase() === cleanNewEmail) {
       return res.status(400).json({ success: false, message: 'The new email address must be different from your current email.' });

@@ -116,6 +116,31 @@ module.exports = async function handler(req, res) {
     });
 
     if (!student) {
+      const expiredStudent = await Student.findOne({
+        resetPasswordToken: { $in: [tokenHash, rawToken] }
+      }).select('_id usn').lean();
+
+      if (expiredStudent) {
+        await Promise.all([
+          upsertStudentTrackingStats({
+            usn: expiredStudent.usn,
+            inc: { failedResetCount: 1 },
+            device: parseDeviceInfo(req),
+            eventLabel: 'password_reset_expired'
+          }),
+          recordStudentActivity({
+            studentId: expiredStudent._id,
+            usn: expiredStudent.usn,
+            eventType: 'password_reset_expired',
+            category: 'password',
+            status: 'failed',
+            severity: 'warn',
+            summary: 'Password reset attempted with an expired reset link',
+            req
+          })
+        ]);
+      }
+
       await recordSystemEvent({
         category: 'auth',
         severity: 'warn',
@@ -123,13 +148,26 @@ module.exports = async function handler(req, res) {
         endpoint: '/api/auth/reset-password',
         method: 'POST',
         statusCode: 400,
-        message: 'Password reset attempted with invalid or expired token',
+        usn: expiredStudent ? expiredStudent.usn : '',
+        message: expiredStudent
+          ? `Password reset attempted with expired token for ${expiredStudent.usn}`
+          : 'Password reset attempted with invalid or expired token',
         metadata: { ipHash }
       });
       return res.status(400).json({
         success: false,
         expiredOrInvalid: true,
         message: 'Invalid or expired password reset link. Please request a new one.'
+      });
+    }
+    if (student.isDeleted || student.accountStatus === 'deleted' || student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+      const isDel = Boolean(student.isDeleted || student.accountStatus === 'deleted');
+      return res.status(403).json({
+        success: false,
+        deleted: isDel,
+        suspended: !isDel && student.accountStatus === 'suspended',
+        code: isDel ? 'ACCOUNT_DELETED' : 'ACCOUNT_SUSPENDED',
+        message: isDel ? 'Deleted accounts cannot reset passwords.' : 'Suspended accounts cannot reset passwords.'
       });
     }
 

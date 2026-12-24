@@ -1765,3 +1765,293 @@ html:not([data-theme="dark"]) .adm-info-box {
 @media (max-width: 390px) {
   .adm-sem-cards-grid { grid-template-columns: 1fr; }
 }
+
+/* =========================================================
+   UNIFIED ADMIN PANEL REDESIGN — BREADCRUMBS, DASHBOARD,
+   CALENDAR GRID & RESPONSIVE HARDENING
+========================================================= */
+.adm-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--adm-muted);
+  margin-bottom: 14px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.42);
+  border: 1px solid var(--adm-border);
+}
+[data-theme="light"] .adm-breadcrumb {
+  background: rgba(255, 255, 255, 0.72);
+}
+.adm-breadcrumb-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #a5b4fc;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+.adm-breadcrumb-link:hover { text-decoration: underline; }
+.adm-breadcrumb-cur { color: var(--adm-text); font-weight: 700; }
+
+.adm-stat-card.clickable {
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.adm-stat-card.clickable:hover {
+  transform: translateY(-2px);
+  border-color: rgba(139, 92, 246, 0.55);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.35);
+}
+
+.adm-health-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.adm-muted {
+  color: var(--adm-muted);
+}
+
+.adm-surface-2 {
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--adm-border);
+  border-radius: 12px;
+}
+[data-theme="light"] .adm-surface-2 {
+  background: rgba(248, 250, 252, 0.85);
+}
+
+.adm-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adm-activity-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--adm-border);
+  background: rgba(15, 23, 42, 0.35);
+  font-size: 13px;
+}
+[data-theme="light"] .adm-activity-row {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.adm-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.adm-cal-weekdays > span {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--adm-muted);
+  padding: 6px 2px;
+  text-transform: uppercase;
+}
+.adm-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.adm-cal-cell {
+  min-height: 92px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  padding: 6px;
+  background: rgba(15, 23, 42, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+[data-theme="light"] .adm-cal-cell {
+  background: rgba(255, 255, 255, 0.78);
+}
+.adm-cal-cell.empty {
+  opacity: 0.35;
+  background: transparent;
+}
+.adm-cal-cell.today {
+  border-color: rgba(139, 92, 246, 0.7);
+  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.3) inset;
+}
+.adm-cal-day {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--adm-text);
+}
+.adm-cal-events {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.adm-cal-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(99, 102, 241, 0.22);
+  color: #c7d2fe;
+}
+.adm-cal-pill.holiday,
+.adm-cal-pill.vacation { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+.adm-cal-pill.working_day { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+.adm-cal-pill.exam { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
+.adm-cal-pill.registration_deadline { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
+[data-theme="light"] .adm-cal-pill { color: #3730a3; }
+[data-theme="light"] .adm-cal-pill.holiday,
+[data-theme="light"] .adm-cal-pill.vacation { color: #9f1239; }
+[data-theme="light"] .adm-cal-pill.working_day { color: #065f46; }
+[data-theme="light"] .adm-cal-pill.exam { color: #92400e; }
+[data-theme="light"] .adm-cal-pill.registration_deadline { color: #075985; }
+
+@media (max-width: 1023px) {
+  .adm-health-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .adm-cal-weekdays,
+  .adm-cal-grid {
+    gap: 3px;
+  }
+  .adm-cal-cell {
+    min-height: 58px;
+    padding: 3px;
+    border-radius: 7px;
+  }
+  .adm-cal-day { font-size: 10px; }
+  .adm-cal-pill { font-size: 9px; padding: 1px 3px; }
+  .adm-activity-row { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 540px) {
+  .adm-health-grid { grid-template-columns: 1fr; }
+}
+
+/* =========================================================
+   ENHANCED STUDENT MONITORING & 6-TAB PROFILE QUICK ACTIONS
+========================================================= */
+.adm-quick-panel {
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(139, 92, 246, 0.28);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+[data-theme="light"] .adm-quick-panel {
+  background: rgba(248, 250, 252, 0.92);
+}
+.adm-quick-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.adm-quick-panel-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--adm-text);
+  letter-spacing: 0.01em;
+}
+.adm-quick-panel-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.adm-quick-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--adm-border);
+  background: rgba(30, 41, 59, 0.72);
+  color: var(--adm-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.adm-quick-action-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(139, 92, 246, 0.6);
+}
+.adm-quick-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.adm-quick-action-btn.warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fcd34d;
+}
+.adm-quick-action-btn.success {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+.adm-quick-action-btn.danger {
+  border-color: rgba(244, 63, 94, 0.5);
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+}
+[data-theme="light"] .adm-quick-action-btn {
+  background: #ffffff;
+}
+[data-theme="light"] .adm-quick-action-btn.warn { color: #b45309; }
+[data-theme="light"] .adm-quick-action-btn.success { color: #047857; }
+[data-theme="light"] .adm-quick-action-btn.danger { color: #be123c; }
+
+.adm-sec-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.adm-sec-tier.normal { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); }
+.adm-sec-tier.warning { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }
+.adm-sec-tier.critical { background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.5); }
+[data-theme="light"] .adm-sec-tier.normal { color: #047857; }
+[data-theme="light"] .adm-sec-tier.warning { color: #b45309; }
+[data-theme="light"] .adm-sec-tier.critical { color: #be123c; }
+
+@media (max-width: 767px) {
+  .adm-quick-panel-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .adm-quick-action-btn {
+    width: 100%;
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 340px) {
+  .adm-quick-panel-grid {
+    grid-template-columns: 1fr;
+  }
+}

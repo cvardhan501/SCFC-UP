@@ -187,15 +187,29 @@ module.exports = async function handler(req, res) {
 
       if (!failIp.allowed || compFail.cooldownSeconds > 0 || globalFail.cooldownSeconds > 0) {
         const retryAfterSeconds = !failIp.allowed ? failIp.retryAfterSeconds : Math.max(compFail.cooldownSeconds, globalFail.cooldownSeconds);
-        await logRateLimitViolation({
-          endpoint: '/api/auth/login',
-          method: 'POST',
-          ipHash,
-          scope: !failIp.allowed ? 'login_ip_fail' : (compFail.cooldownSeconds > 0 ? 'login_ip_usn_cooldown' : 'login_usn_global_cooldown'),
-          usn: cleanUsn,
-          retryAfterSeconds,
-          eventType: 'login_brute_force_cooldown'
-        });
+        await Promise.all([
+          logRateLimitViolation({
+            endpoint: '/api/auth/login',
+            method: 'POST',
+            ipHash,
+            scope: !failIp.allowed ? 'login_ip_fail' : (compFail.cooldownSeconds > 0 ? 'login_ip_usn_cooldown' : 'login_usn_global_cooldown'),
+            usn: cleanUsn,
+            retryAfterSeconds,
+            eventType: 'login_brute_force_cooldown'
+          }),
+          ...(student ? [recordStudentActivity({
+            studentId: student._id,
+            usn: cleanUsn,
+            eventType: 'login_lockout',
+            category: 'security',
+            status: 'warning',
+            severity: 'warn',
+            summary: `Temporary login lockout triggered (${retryAfterSeconds}s cooldown)`,
+            metadata: { retryAfterSeconds, reason: 'Exceeded failed login attempt threshold' },
+            req,
+            correlationId
+          })] : [])
+        ]);
         return sendRateLimitResponse(res, {
           retryAfterSeconds,
           message: `Too many failed login attempts. Please wait ${retryAfterSeconds}s before trying again.`
@@ -236,6 +250,7 @@ module.exports = async function handler(req, res) {
           status: 'failed',
           severity: 'warn',
           summary: 'Failed login attempt (incorrect password)',
+          metadata: { reason: 'Incorrect password' },
           req,
           correlationId
         }),
@@ -262,15 +277,29 @@ module.exports = async function handler(req, res) {
 
       if (!failIp.allowed || compFail.cooldownSeconds > 0 || globalFail.cooldownSeconds > 0) {
         const retryAfterSeconds = !failIp.allowed ? failIp.retryAfterSeconds : Math.max(compFail.cooldownSeconds, globalFail.cooldownSeconds);
-        await logRateLimitViolation({
-          endpoint: '/api/auth/login',
-          method: 'POST',
-          ipHash,
-          scope: !failIp.allowed ? 'login_ip_fail' : (compFail.cooldownSeconds > 0 ? 'login_ip_usn_cooldown' : 'login_usn_global_cooldown'),
-          usn: cleanUsn,
-          retryAfterSeconds,
-          eventType: 'login_brute_force_cooldown'
-        });
+        await Promise.all([
+          logRateLimitViolation({
+            endpoint: '/api/auth/login',
+            method: 'POST',
+            ipHash,
+            scope: !failIp.allowed ? 'login_ip_fail' : (compFail.cooldownSeconds > 0 ? 'login_ip_usn_cooldown' : 'login_usn_global_cooldown'),
+            usn: cleanUsn,
+            retryAfterSeconds,
+            eventType: 'login_brute_force_cooldown'
+          }),
+          ...(student ? [recordStudentActivity({
+            studentId: student._id,
+            usn: cleanUsn,
+            eventType: 'login_lockout',
+            category: 'security',
+            status: 'warning',
+            severity: 'warn',
+            summary: `Temporary login lockout triggered (${retryAfterSeconds}s cooldown)`,
+            metadata: { retryAfterSeconds, reason: 'Exceeded failed login attempt threshold' },
+            req,
+            correlationId
+          })] : [])
+        ]);
         return sendRateLimitResponse(res, {
           retryAfterSeconds,
           message: `Too many failed login attempts. Please wait ${retryAfterSeconds}s before trying again.`
@@ -281,38 +310,44 @@ module.exports = async function handler(req, res) {
       return res.status(401).json({ success: false, message: 'Invalid USN or Password.' });
     }
 
-    if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+    if (student.isDeleted || student.accountStatus === 'deleted' || student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+      const isDel = Boolean(student.isDeleted || student.accountStatus === 'deleted');
+      const isSus = !isDel && student.accountStatus === 'suspended';
+      const evType = isDel ? 'login_blocked_deleted' : 'login_blocked_suspended';
       await Promise.all([
         recordStudentActivity({
           studentId: student._id,
           usn: cleanUsn,
-          eventType: 'login_blocked_suspended',
+          eventType: evType,
           category: 'security',
           status: 'warning',
           severity: 'warn',
-          summary: `Blocked login attempt (${student.accountStatus} account)`,
+          summary: `Blocked login attempt (${isDel ? 'deleted' : student.accountStatus} account)`,
           req,
           correlationId
         }),
         recordSystemEvent({
           category: 'auth',
           severity: 'warn',
-          eventType: 'login_blocked_suspended',
+          eventType: evType,
           endpoint: '/api/auth/login',
           method: 'POST',
           statusCode: 403,
           usn: cleanUsn,
-          message: `Blocked login for ${student.accountStatus} account ${cleanUsn}`,
+          message: `Blocked login for ${isDel ? 'deleted' : student.accountStatus} account ${cleanUsn}`,
           correlationId
         })
       ]);
       return res.status(403).json({
         success: false,
-        suspended: student.accountStatus === 'suspended',
-        code: student.accountStatus === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_ARCHIVED',
-        message: student.accountStatus === 'suspended'
-          ? `Your account has been suspended.${student.suspensionReason ? ' Reason: ' + student.suspensionReason : ''} Please contact the administrator.`
-          : 'This account is no longer active. Please contact the administrator.'
+        deleted: isDel,
+        suspended: isSus,
+        code: isDel ? 'ACCOUNT_DELETED' : (isSus ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_ARCHIVED'),
+        message: isDel
+          ? 'This student account has been deleted and is currently unavailable. Contact your administrator if recovery is needed.'
+          : (isSus
+            ? `Your account has been suspended.${student.suspensionReason ? ' Reason: ' + student.suspensionReason : ''} Please contact the administrator.`
+            : 'This account is no longer active. Please contact the administrator.')
       });
     }
 
