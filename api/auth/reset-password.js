@@ -1,17 +1,40 @@
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
-const bcrypt = require('bcryptjs');
 const {
   parseDeviceInfo,
   upsertStudentTrackingStats,
   recordStudentActivity,
   recordSystemEvent
 } = require('../../lib/telemetry');
+const {
+  extractClientIp,
+  hashRateLimitId,
+  consumeRateLimit,
+  clearProgressiveLoginFailures,
+  logRateLimitViolation,
+  sendRateLimitResponse
+} = require('../../lib/rate-limit');
+const {
+  applyApiSecurityHeaders,
+  sanitizeQueryInput,
+  parseSafeJsonBody,
+  validatePasswordInput,
+  isValidHexToken,
+  handleSafeApiError
+} = require('../../lib/request-security');
+
+function hashToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
 
 module.exports = async function handler(req, res) {
+  applyApiSecurityHeaders(res);
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
   if (req.method === 'OPTIONS') {
@@ -22,27 +45,73 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
+  const clientIp = extractClientIp(req);
+  const ipHash = hashRateLimitId(clientIp);
+
   try {
+    if (!sanitizeQueryInput(req)) {
+      return res.status(400).json({ success: false, message: 'Invalid query parameters.' });
+    }
+
+    const body = parseSafeJsonBody(req, { maxBytes: 16 * 1024 });
+    const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
+    const password = body.password;
+    const confirmPassword = body.confirmPassword;
+
     await connectDB();
 
-    const body = typeof req.body === 'string' ? (req.body ? JSON.parse(req.body) : {}) : (req.body || {});
-    const { token, password, confirmPassword } = body;
-
-    if (!token) {
-      return res.status(400).json({ success: false, message: 'Password reset token is missing.' });
+    const ipLimit = await consumeRateLimit({
+      scope: 'reset_ip',
+      id: ipHash,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+      blockDurationMs: 15 * 60 * 1000,
+      syncEvery: 1,
+      failClosed: true,
+      endpoint: '/api/auth/reset-password'
+    });
+    if (!ipLimit.allowed) {
+      if (!ipLimit.storageUnavailable) {
+        await logRateLimitViolation({
+          endpoint: '/api/auth/reset-password',
+          method: 'POST',
+          ipHash,
+          scope: 'reset_ip',
+          retryAfterSeconds: ipLimit.retryAfterSeconds,
+          eventType: 'password_reset_abuse'
+        });
+      }
+      return sendRateLimitResponse(res, {
+        retryAfterSeconds: ipLimit.retryAfterSeconds,
+        limit: ipLimit.limit,
+        remaining: 0,
+        storageUnavailable: Boolean(ipLimit.storageUnavailable),
+        message: 'Too many password reset attempts. Please try again later.'
+      });
     }
-    if (!password || !confirmPassword) {
+
+    if (!rawToken || !isValidHexToken(rawToken)) {
+      return res.status(400).json({
+        success: false,
+        expiredOrInvalid: true,
+        message: 'Invalid or expired password reset link. Please request a new one.'
+      });
+    }
+    if (typeof password !== 'string' || typeof confirmPassword !== 'string') {
       return res.status(400).json({ success: false, message: 'Please enter and confirm your new password.' });
     }
     if (password !== confirmPassword) {
       return res.status(400).json({ success: false, message: 'Passwords do not match.' });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters long.' });
+    const pwCheck = validatePasswordInput(password, { minLength: 8, maxLength: 128 });
+    if (!pwCheck.ok) {
+      return res.status(400).json({ success: false, message: pwCheck.message });
     }
 
+    const tokenHash = hashToken(rawToken);
+    // Match both SHA-256 hashed tokens and any in-flight raw tokens generated prior to upgrade
     const student = await Student.findOne({
-      resetPasswordToken: token,
+      resetPasswordToken: { $in: [tokenHash, rawToken] },
       resetPasswordExpires: { $gt: Date.now() }
     });
 
@@ -54,10 +123,12 @@ module.exports = async function handler(req, res) {
         endpoint: '/api/auth/reset-password',
         method: 'POST',
         statusCode: 400,
-        message: 'Password reset attempted with invalid or expired token'
+        message: 'Password reset attempted with invalid or expired token',
+        metadata: { ipHash }
       });
       return res.status(400).json({
         success: false,
+        expiredOrInvalid: true,
         message: 'Invalid or expired password reset link. Please request a new one.'
       });
     }
@@ -84,6 +155,7 @@ module.exports = async function handler(req, res) {
 
     const now = new Date();
     await Promise.all([
+      clearProgressiveLoginFailures({ scope: 'login_usn', id: hashRateLimitId(student.usn) }),
       upsertStudentTrackingStats({
         usn: student.usn,
         inc: { passwordChangeCount: 1 },
@@ -112,21 +184,13 @@ module.exports = async function handler(req, res) {
       })
     ]);
 
-    console.log(`Password reset completed for USN: ${student.usn}`);
-
     return res.json({
       success: true,
       message: 'Password reset successfully! Please login with your new password.',
       usn: student.usn
     });
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
-    }
-    console.error('Reset password Vercel API error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Server error while resetting password. Please try again.'
-    });
+    console.error('Reset password API error:', error && error.message);
+    return handleSafeApiError(res, error, 'Server error while resetting password. Please try again.');
   }
 };

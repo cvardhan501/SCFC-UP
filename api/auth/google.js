@@ -2,20 +2,30 @@ const { google } = require('googleapis');
 const crypto = require('crypto');
 const connectDB = require('../../lib/mongodb');
 const { recordSystemEvent } = require('../../lib/telemetry');
+const { resolveSafeAppUrl } = require('../../lib/email');
+const {
+  extractClientIp,
+  hashRateLimitId,
+  consumeRateLimit,
+  logRateLimitViolation,
+  sendRateLimitResponse
+} = require('../../lib/rate-limit');
+const { applyApiSecurityHeaders, sanitizeQueryInput } = require('../../lib/request-security');
 
 function getOAuth2Client() {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const appUrl = process.env.APP_URL || 'http://localhost:3000';
-  const redirectUri = `${appUrl}/api/auth/google/callback`;
-
-  if (!clientId || !clientSecret) {
+  const urlCheck = resolveSafeAppUrl();
+  if (!clientId || !clientSecret || !urlCheck.ok) {
     return null;
   }
+  const redirectUri = `${urlCheck.url}/api/auth/google/callback`;
   return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
 }
 
 module.exports = async function handler(req, res) {
+  applyApiSecurityHeaders(res);
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
@@ -26,6 +36,47 @@ module.exports = async function handler(req, res) {
 
   if (req.method !== 'GET') {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
+  }
+
+  if (!sanitizeQueryInput(req)) {
+    return res.status(400).json({ success: false, message: 'Invalid query parameters.' });
+  }
+
+  const clientIp = extractClientIp(req);
+  const ipHash = hashRateLimitId(clientIp);
+  try {
+    await connectDB();
+    const ipLimit = await consumeRateLimit({
+      scope: 'google_oauth_setup_ip',
+      id: ipHash,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+      blockDurationMs: 15 * 60 * 1000,
+      syncEvery: 1,
+      failClosed: true,
+      endpoint: '/api/auth/google'
+    });
+    if (!ipLimit.allowed) {
+      if (!ipLimit.storageUnavailable) {
+        await logRateLimitViolation({
+          endpoint: '/api/auth/google',
+          method: 'GET',
+          ipHash,
+          scope: 'google_oauth_setup_ip',
+          retryAfterSeconds: ipLimit.retryAfterSeconds,
+          eventType: 'oauth_setup_rate_limit'
+        });
+      }
+      return sendRateLimitResponse(res, {
+        retryAfterSeconds: ipLimit.retryAfterSeconds,
+        limit: ipLimit.limit,
+        remaining: 0,
+        storageUnavailable: Boolean(ipLimit.storageUnavailable),
+        message: 'Too many OAuth setup requests. Please wait before trying again.'
+      });
+    }
+  } catch (rateErr) {
+    return sendRateLimitResponse(res, { storageUnavailable: true, retryAfterSeconds: 30 });
   }
 
   const query = req.query || {};

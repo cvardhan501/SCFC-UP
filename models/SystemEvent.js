@@ -4,7 +4,7 @@ const SystemEventSchema = new mongoose.Schema({
   category: {
     type: String,
     required: true,
-    enum: ['api', 'email', 'oauth', 'auth', 'db', 'error', 'system', 'frontend'],
+    enum: ['api', 'email', 'oauth', 'auth', 'security', 'db', 'error', 'system', 'frontend'],
     index: true
   },
   severity: {

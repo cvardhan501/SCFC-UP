@@ -185,6 +185,51 @@ const StudentSchema = new mongoose.Schema({
     enum: ['active', 'suspended', 'archived'],
     default: 'active'
   },
+  department: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 100
+  },
+  suspensionReason: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 500
+  },
+  suspendedAt: {
+    type: Date,
+    default: null
+  },
+  suspendedBy: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 80
+  },
+  suspensionHistory: [{
+    action: {
+      type: String,
+      enum: ['suspended', 'reactivated'],
+      required: true
+    },
+    reason: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 500
+    },
+    actor: {
+      type: String,
+      default: 'admin',
+      trim: true,
+      maxlength: 80
+    },
+    at: {
+      type: Date,
+      default: Date.now
+    }
+  }],
   firstLoginAt: {
     type: Date,
     default: null
@@ -251,4 +296,48 @@ const StudentSchema = new mongoose.Schema({
   optimisticConcurrency: true
 });
 
-module.exports = mongoose.models.Student || mongoose.model('Student', StudentSchema);
+// Safe partial unique index on non-empty student email (preserves legacy empty/missing emails)
+StudentSchema.index(
+  { email: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { email: { $type: 'string', $gt: '' } }
+  }
+);
+
+const StudentModel = mongoose.models.Student || mongoose.model('Student', StudentSchema);
+
+let _emailIndexChecked = false;
+StudentModel.ensureEmailUniqueIndex = async function ensureEmailUniqueIndex() {
+  if (_emailIndexChecked) return { ok: true, cached: true };
+  try {
+    if (typeof StudentModel.aggregate === 'function' && StudentModel.collection && typeof StudentModel.collection.createIndex === 'function') {
+      const dups = await StudentModel.aggregate([
+        { $match: { email: { $type: 'string', $gt: '' } } },
+        { $group: { _id: { $toLower: '$email' }, count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } },
+        { $limit: 1 }
+      ]);
+      if (Array.isArray(dups) && dups.length > 0) {
+        console.warn('⚠️ Duplicate student emails detected; skipping automatic unique email index creation.');
+        _emailIndexChecked = true;
+        return { ok: false, reason: 'DUPLICATES_PRESENT' };
+      }
+      await StudentModel.collection.createIndex(
+        { email: 1 },
+        {
+          unique: true,
+          background: true,
+          partialFilterExpression: { email: { $type: 'string', $gt: '' } }
+        }
+      );
+    }
+    _emailIndexChecked = true;
+    return { ok: true };
+  } catch (err) {
+    console.warn('⚠️ Safe email partial unique index setup skipped:', err && err.message);
+    return { ok: false, reason: err && err.message };
+  }
+};
+
+module.exports = StudentModel;

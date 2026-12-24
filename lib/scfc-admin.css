@@ -42,7 +42,9 @@ html.scfc-admin-route:not([data-theme="dark"]) body {
 }
 
 html.scfc-admin-route.adm-drawer-open,
-html.scfc-admin-route.adm-drawer-open body {
+html.scfc-admin-route.adm-drawer-open body,
+html.scfc-admin-route.adm-modal-open,
+html.scfc-admin-route.adm-modal-open body {
   overflow: hidden !important;
 }
 
@@ -604,9 +606,9 @@ html:not([data-theme="dark"]) .adm-menu {
   font-size: 11.5px;
   color: var(--adm-muted);
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: break-word;
 }
 
 .adm-stat-value {
@@ -880,6 +882,30 @@ html:not([data-theme="dark"]) .adm-badge.failed { color: #b91c1c; }
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+}
+
+.adm-table-compact {
+  width: 100%;
+  min-width: 0 !important;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.adm-table-compact th,
+.adm-table-compact td {
+  padding: 10px 12px;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.adm-table-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 .adm-table th {
@@ -1332,7 +1358,7 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
 
 /* Large Mobile (481px - 767px) */
 @media (max-width: 900px) {
-  .adm-table { min-width: 620px; }
+  .adm-table:not(.adm-table-compact) { min-width: 620px; }
 }
 
 @media (max-width: 767px) {
@@ -1419,4 +1445,323 @@ html:not([data-theme="dark"]) .adm-editor-toolbar {
   .adm-topbar { padding: 10px 12px; }
   .adm-topbar-title { font-size: 16px; }
   .adm-user-btn span:nth-child(2) { display: none; }
+}
+
+/* ---------- Modal Card & Danger Action Extensions ---------- */
+#scfcAdminRoot .modal-overlay .adm-modal-card,
+.adm-modal-card {
+  width: min(94vw, 660px);
+  max-width: 100%;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--adm-surface, rgba(13, 19, 44, 0.96));
+  border: 1px solid var(--adm-border, rgba(99, 122, 225, 0.25));
+  border-radius: 18px;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: var(--adm-shadow, 0 18px 42px rgba(3, 6, 18, 0.55));
+  color: inherit;
+  backdrop-filter: blur(18px);
+}
+
+.adm-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--adm-border, rgba(99, 122, 225, 0.22));
+  flex-shrink: 0;
+}
+
+.adm-modal-header h3 {
+  margin: 0;
+  font-family: 'Outfit', sans-serif;
+  font-size: 17px;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.adm-modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adm-modal-body > * {
+  flex-shrink: 0;
+}
+
+.adm-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-top: 1px solid var(--adm-border, rgba(99, 122, 225, 0.22));
+  flex-shrink: 0;
+}
+
+/* ---------- Standardized Admin Management Forms ---------- */
+.adm-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 18px;
+  align-items: start;
+}
+
+.adm-form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 18px;
+  align-items: start;
+}
+
+.adm-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+
+.adm-form-group-full {
+  grid-column: 1 / -1;
+}
+
+.adm-form-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--adm-muted);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.adm-form-req {
+  color: #f87171;
+  margin-left: 2px;
+}
+
+.adm-form-group .adm-input,
+.adm-form-group .adm-select,
+.adm-form-group .adm-textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: block;
+}
+
+.adm-form-group .adm-textarea,
+.adm-textarea {
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.adm-info-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 39px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(99, 102, 241, 0.30);
+  background: rgba(99, 102, 241, 0.10);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: inherit;
+  word-break: break-word;
+}
+
+html:not([data-theme="dark"]) .adm-info-box {
+  background: rgba(99, 102, 241, 0.08);
+  border-color: rgba(99, 102, 241, 0.25);
+}
+
+.adm-checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.adm-checkbox-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  min-width: 0;
+  transition: border-color 0.16s, background 0.16s;
+}
+
+.adm-checkbox-card:hover {
+  border-color: var(--adm-border-strong);
+}
+
+.adm-checkbox-card:has(input:checked) {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.adm-checkbox-card input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: #8b5cf6;
+  cursor: pointer;
+}
+
+.adm-checkbox-card span {
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.adm-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+
+.adm-sem-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.adm-mobile-card {
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--adm-surface-2);
+  border: 1px solid var(--adm-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.adm-mobile-kv-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: var(--adm-surface-2);
+  border: 1px solid var(--adm-border);
+  font-size: 12.5px;
+}
+
+.adm-mobile-kv-row span:first-child {
+  color: var(--adm-muted);
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.adm-mobile-kv-row strong {
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.adm-btn-danger-outline {
+  border-color: rgba(248, 113, 113, 0.45) !important;
+  color: #f87171 !important;
+  background: rgba(239, 68, 68, 0.08) !important;
+}
+
+.adm-btn-danger-outline:hover {
+  background: rgba(239, 68, 68, 0.18) !important;
+  border-color: rgba(248, 113, 113, 0.75) !important;
+}
+
+.adm-btn-danger-solid {
+  padding: 9px 18px;
+  border-radius: 11px;
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  background: linear-gradient(135deg, #dc2626, #ef4444);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.30);
+}
+
+.adm-btn-danger-solid:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1023px) {
+  .adm-form-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adm-sem-cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #scfcAdminRoot .modal-overlay .adm-modal-card,
+  .adm-modal-card { width: min(95vw, 580px); }
+}
+
+@media (max-width: 767px) {
+  .adm-form-grid,
+  .adm-form-grid-3 {
+    grid-template-columns: 1fr;
+    gap: 13px;
+  }
+  .adm-sem-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adm-form-actions > button {
+    flex: 1 1 100%;
+    width: 100%;
+    justify-content: center;
+  }
+  #scfcAdminRoot .modal-overlay {
+    padding: 8px;
+  }
+  #scfcAdminRoot .modal-overlay .adm-modal-card,
+  .adm-modal-card {
+    width: 100%;
+    max-height: calc(100dvh - 16px);
+    border-radius: 15px;
+  }
+  .adm-modal-header { padding: 14px 16px; }
+  .adm-modal-body { padding: 14px 16px; }
+  .adm-modal-footer { padding: 12px 16px; }
+  .adm-modal-footer > button {
+    flex: 1 1 100%;
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .adm-checkbox-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 390px) {
+  .adm-sem-cards-grid { grid-template-columns: 1fr; }
 }

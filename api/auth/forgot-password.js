@@ -1,38 +1,43 @@
+const crypto = require('crypto');
 const connectDB = require('../../lib/mongodb');
 const Student = require('../../models/Student');
-const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../../lib/email');
 const {
   parseDeviceInfo,
   upsertStudentTrackingStats,
   recordStudentActivity,
-  recordSystemEvent
+  recordSystemEvent,
+  maskEmail
 } = require('../../lib/telemetry');
+const {
+  extractClientIp,
+  hashRateLimitId,
+  consumeRateLimit,
+  checkAndTriggerCooldown,
+  logRateLimitViolation,
+  sendRateLimitResponse
+} = require('../../lib/rate-limit');
+const {
+  applyApiSecurityHeaders,
+  sanitizeQueryInput,
+  parseSafeJsonBody,
+  normalizeUsn,
+  isValidUsnFormat,
+  normalizeEmail,
+  isValidEmailFormat,
+  handleSafeApiError
+} = require('../../lib/request-security');
 
-const rateLimitMap = new Map();
-
-function isRateLimited(key, maxRequests = 3, windowMs = 15 * 60 * 1000) {
-  const now = Date.now();
-  const record = rateLimitMap.get(key);
-  if (!record) {
-    rateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
-    return false;
-  }
-  if (now > record.resetAt) {
-    rateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
-    return false;
-  }
-  if (record.count >= maxRequests) {
-    return true;
-  }
-  record.count += 1;
-  return false;
+function hashToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
 }
 
 module.exports = async function handler(req, res) {
+  applyApiSecurityHeaders(res);
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
   if (req.method === 'OPTIONS') {
@@ -43,35 +48,61 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
+  const clientIp = extractClientIp(req);
+  const ipHash = hashRateLimitId(clientIp);
+
   try {
-    await connectDB();
-
-    const body = typeof req.body === 'string' ? (req.body ? JSON.parse(req.body) : {}) : (req.body || {});
-    const { usn, email, isNoEmailSet } = body;
-
-    if (!usn) {
-      return res.status(400).json({ success: false, message: 'Enrollment number is required.' });
+    if (!sanitizeQueryInput(req)) {
+      return res.status(400).json({ success: false, message: 'Invalid query parameters.' });
     }
 
-    const cleanUsn = usn.trim().toUpperCase();
-    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    const body = parseSafeJsonBody(req, { maxBytes: 16 * 1024 });
+    const cleanUsn = normalizeUsn(body.usn);
+    const cleanEmail = normalizeEmail(body.email);
+    const isNoEmailSet = Boolean(body.isNoEmailSet);
 
-    const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
-    const rateLimitKey = `${clientIp}_${cleanUsn}`;
+    if (!cleanUsn || !isValidUsnFormat(cleanUsn)) {
+      return res.status(400).json({ success: false, message: 'Valid Enrollment Number (USN) is required.' });
+    }
 
-    if (isRateLimited(rateLimitKey, 3, 15 * 60 * 1000)) {
-      return res.status(429).json({
-        success: false,
-        message: 'Too many reset requests. Please wait 15 minutes before trying again.'
+    await connectDB();
+
+    // Strict fail-closed IP + composite (IP + USN) rate limits (prevents third-party victim lockout)
+    const usnHash = hashRateLimitId(cleanUsn);
+    const compositeId = `${ipHash}_${usnHash}`;
+    const [ipLimit, compLimit] = await Promise.all([
+      consumeRateLimit({ scope: 'forgot_ip', id: ipHash, limit: 10, windowMs: 15 * 60 * 1000, blockDurationMs: 15 * 60 * 1000, syncEvery: 1, failClosed: true, endpoint: '/api/auth/forgot-password' }),
+      consumeRateLimit({ scope: 'forgot_ip_usn', id: compositeId, limit: 3, windowMs: 15 * 60 * 1000, blockDurationMs: 15 * 60 * 1000, syncEvery: 1, failClosed: true, endpoint: '/api/auth/forgot-password' })
+    ]);
+
+    if (!ipLimit.allowed || !compLimit.allowed) {
+      const hit = !ipLimit.allowed ? ipLimit : compLimit;
+      const scope = !ipLimit.allowed ? 'forgot_ip' : 'forgot_ip_usn';
+      if (!hit.storageUnavailable) {
+        await logRateLimitViolation({
+          endpoint: '/api/auth/forgot-password',
+          method: 'POST',
+          ipHash,
+          scope,
+          usn: cleanUsn,
+          retryAfterSeconds: hit.retryAfterSeconds,
+          eventType: 'forgot_password_abuse'
+        });
+      }
+      return sendRateLimitResponse(res, {
+        retryAfterSeconds: hit.retryAfterSeconds,
+        limit: hit.limit,
+        remaining: 0,
+        storageUnavailable: Boolean(hit.storageUnavailable),
+        message: `Too many reset requests. Please wait ${Math.ceil(hit.retryAfterSeconds / 60)} minute(s) before trying again.`
       });
     }
 
-    // 1. FIRST, FIND THE STUDENT BY USN
+    // 1. Find student by USN
     const student = await Student.findOne({ usn: cleanUsn });
 
-    // CASE 1 — USN DOES NOT EXIST
+    // Case 1 — USN does not exist
     if (!student) {
-      console.log(`Forgot password attempt for non-existent USN: ${cleanUsn}`);
       return res.status(400).json({
         success: false,
         match: false,
@@ -82,7 +113,7 @@ module.exports = async function handler(req, res) {
     const storedEmail = (student.email || student.recoveryEmail || '').trim().toLowerCase();
     const hasEmail = storedEmail.length > 0;
 
-    // IF SUBMITTING NEW EMAIL FOR NO-EMAIL ACCOUNT
+    // Submitting new recovery email for legacy no-email account
     if (isNoEmailSet) {
       if (hasEmail) {
         return res.status(400).json({
@@ -90,29 +121,17 @@ module.exports = async function handler(req, res) {
           message: 'This account already has a registered recovery email.'
         });
       }
-      if (!cleanEmail) {
+      if (!isValidEmailFormat(cleanEmail)) {
         return res.status(400).json({
           success: false,
           message: 'Please enter a valid email address.'
         });
       }
 
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(cleanEmail)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Please enter a valid email address.'
-        });
-      }
-
-      // Check if email is already linked to another student account
       const existingAccount = await Student.findOne({
-        $or: [
-          { email: cleanEmail },
-          { recoveryEmail: cleanEmail }
-        ],
+        $or: [{ email: cleanEmail }, { recoveryEmail: cleanEmail }],
         usn: { $ne: cleanUsn }
-      });
+      }).select('_id').lean();
 
       if (existingAccount) {
         return res.status(400).json({
@@ -121,15 +140,26 @@ module.exports = async function handler(req, res) {
         });
       }
 
+      const cd = await checkAndTriggerCooldown({
+        scope: 'forgot_send_cooldown',
+        id: `${ipHash}_${usnHash}`,
+        cooldownMs: 60 * 1000
+      });
+      if (cd.active) {
+        return sendRateLimitResponse(res, {
+          retryAfterSeconds: cd.retryAfterSeconds,
+          message: `Please wait ${cd.retryAfterSeconds}s before requesting another reset link.`
+        });
+      }
+
       const resetToken = crypto.randomBytes(32).toString('hex');
-      const resetExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+      const resetTokenHash = hashToken(resetToken);
+      const resetExpires = new Date(Date.now() + 15 * 60 * 1000); // Preserves 15-minute expiry
 
       student.pendingEmail = cleanEmail;
-      student.resetPasswordToken = resetToken;
+      student.resetPasswordToken = resetTokenHash;
       student.resetPasswordExpires = resetExpires;
       await student.save();
-
-      console.log(`[Vercel Serverless] Generated reset token with pending email for ${cleanUsn} (${cleanEmail})`);
 
       const emailResult = await sendPasswordResetEmail({
         toEmail: cleanEmail,
@@ -138,15 +168,15 @@ module.exports = async function handler(req, res) {
         token: resetToken
       });
 
-      if (!emailResult.success) {
-        console.error(`❌ Failed to send password reset email to ${cleanUsn}:`, emailResult.error);
+      if (!emailResult || !emailResult.success) {
+        console.error(`❌ Failed to send password reset email to ${cleanUsn} (${maskEmail(cleanEmail)})`);
         await Promise.all([
           upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1, failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_failed' }),
           recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'failed', severity: 'error', summary: 'Password reset requested (with pending email) but email delivery failed', req })
         ]);
         return res.status(500).json({
           success: false,
-          message: emailResult.error || 'Unable to send reset email right now. Please try again later.'
+          message: (emailResult && emailResult.error) || 'Unable to send reset email right now. Please try again later.'
         });
       }
 
@@ -161,9 +191,8 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // CASE 3 — USN EXISTS BUT DATABASE HAS NO EMAIL
+    // Case 3 — Legacy USN exists but database has no email
     if (!hasEmail) {
-      console.log(`[Vercel Serverless] Forgot password attempt for USN with no email: ${cleanUsn}`);
       return res.json({
         success: false,
         noEmail: true,
@@ -172,9 +201,8 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // CASE 2 — USN EXISTS AND DATABASE ALREADY HAS AN EMAIL
+    // Case 2 — USN exists and database already has an email
     if (!cleanEmail || cleanEmail !== storedEmail) {
-      console.log(`Forgot password email mismatch attempt for USN: ${cleanUsn}, Email: ${cleanEmail}`);
       await Promise.all([
         upsertStudentTrackingStats({ usn: cleanUsn, inc: { failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'password_reset_failed' }),
         recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'password_reset_failed', category: 'password', status: 'failed', severity: 'warn', summary: 'Password reset failed (email did not match account)', req }),
@@ -187,15 +215,46 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // Email matches -> Continue existing Forgot Password flow normally
+    if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+      return res.status(403).json({
+        success: false,
+        suspended: student.accountStatus === 'suspended',
+        code: 'ACCOUNT_SUSPENDED',
+        message: 'Your account has been suspended by an administrator. Password reset is unavailable.'
+      });
+    }
+
+    // Enforce 60s email send cooldown + higher global reset cap ONLY after USN+email match (prevents victim lockout via wrong probes)
+    const [cd, globalUsnLimit] = await Promise.all([
+      checkAndTriggerCooldown({ scope: 'forgot_send_cooldown', id: compositeId, cooldownMs: 60 * 1000, failClosed: true }),
+      consumeRateLimit({ scope: 'forgot_usn_global', id: usnHash, limit: 10, windowMs: 15 * 60 * 1000, blockDurationMs: 15 * 60 * 1000, syncEvery: 1, failClosed: true, endpoint: '/api/auth/forgot-password' })
+    ]);
+    if (cd.storageUnavailable || globalUsnLimit.storageUnavailable) {
+      return sendRateLimitResponse(res, { storageUnavailable: true, retryAfterSeconds: 30 });
+    }
+    if (cd.active) {
+      return sendRateLimitResponse(res, {
+        retryAfterSeconds: cd.retryAfterSeconds,
+        message: `Please wait ${cd.retryAfterSeconds}s before requesting another reset link.`
+      });
+    }
+    if (!globalUsnLimit.allowed) {
+      return sendRateLimitResponse(res, {
+        retryAfterSeconds: globalUsnLimit.retryAfterSeconds,
+        limit: globalUsnLimit.limit,
+        remaining: 0,
+        message: `Too many reset requests for this account. Please wait ${Math.ceil(globalUsnLimit.retryAfterSeconds / 60)} minute(s).`
+      });
+    }
+
+    // Store SHA-256 hash of 32-byte token with 15-minute expiry; email raw token via Gmail API
     const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetTokenHash = hashToken(resetToken);
     const resetExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
-    student.resetPasswordToken = resetToken;
+    student.resetPasswordToken = resetTokenHash;
     student.resetPasswordExpires = resetExpires;
     await student.save();
-
-    console.log(`[Vercel Serverless] Generated reset token for ${cleanUsn} (${storedEmail})`);
 
     const emailResult = await sendPasswordResetEmail({
       toEmail: storedEmail,
@@ -204,8 +263,8 @@ module.exports = async function handler(req, res) {
       token: resetToken
     });
 
-    if (!emailResult.success) {
-      console.error(`❌ Failed to send password reset email to ${cleanUsn}:`, emailResult.error);
+    if (!emailResult || !emailResult.success) {
+      console.error(`❌ Failed to send password reset email to ${cleanUsn} (${maskEmail(storedEmail)})`);
       await Promise.all([
         upsertStudentTrackingStats({ usn: cleanUsn, inc: { passwordResetRequestCount: 1, failedResetCount: 1 }, device: parseDeviceInfo(req), eventLabel: 'forgot_password_failed' }),
         recordStudentActivity({ studentId: student._id, usn: cleanUsn, eventType: 'forgot_password_request', category: 'password', status: 'failed', severity: 'error', summary: 'Password reset requested but email delivery failed', req })
@@ -213,7 +272,7 @@ module.exports = async function handler(req, res) {
       return res.status(500).json({
         success: false,
         match: true,
-        message: emailResult.error || 'Unable to send reset email right now. Please try again later.'
+        message: (emailResult && emailResult.error) || 'Unable to send reset email right now. Please try again later.'
       });
     }
 
@@ -228,13 +287,7 @@ module.exports = async function handler(req, res) {
       message: 'Password reset link sent successfully! Please check your email inbox.'
     });
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
-    }
-    console.error('Forgot password Vercel API error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Server error while processing reset request.'
-    });
+    console.error('Forgot password API error:', error && error.message);
+    return handleSafeApiError(res, error, 'Server error while processing reset request.');
   }
 };

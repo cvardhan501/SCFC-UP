@@ -2231,6 +2231,7 @@
     #wrongPasswordModal.open,
     #forgotPasswordModal.open,
     #resetPasswordModal.open,
+    #verifyEmailModal.open,
     #addRecoveryEmailModal.open,
     #profileAddEmailModal.open,
     #profileChangeEmailModal.open,
@@ -5901,6 +5902,40 @@
           </div>
         </div>
       </div>
+
+      <!-- EMAIL VERIFICATION PENDING TAB -->
+      <div id="authVerifyPendingBox" style="display:none;">
+        <div class="modal-head" style="text-align:center;">
+          <div style="width:54px; height:54px; border-radius:50%; background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.35); color:#22D3EE; display:inline-flex; align-items:center; justify-content:center; margin-bottom:12px;">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+              <polyline points="22,6 12,13 2,6"></polyline>
+            </svg>
+          </div>
+          <h3 style="font-size:22px; margin-bottom:6px;">Verify Your Email Address</h3>
+          <p style="font-size:13.5px; color:var(--ink-soft);">We sent a verification link to <b id="pendingVerifyEmailText" style="color:var(--ink);">your email</b>.</p>
+        </div>
+        <div style="padding:24px;">
+          <div class="auth-banner" id="pendingVerifyBanner"></div>
+          <div style="background:rgba(255,255,255,0.04); border:1px solid var(--glass-border); border-radius:12px; padding:14px; font-size:13px; color:var(--ink-soft); line-height:1.55; margin-bottom:18px;">
+            <div>• Open the verification email and click <b>Verify My Email</b> to activate your account.</div>
+            <div style="margin-top:4px;">• Your account will be created only after email verification.</div>
+            <div style="margin-top:4px;">• This single-use link expires automatically in <b>30 minutes</b>.</div>
+          </div>
+          <div class="form-group" id="pendingResendEmailGroup" style="display:none;">
+            <label>Registered Email Address</label>
+            <input type="email" id="pendingResendEmailInput" class="form-input" placeholder="Enter your registration email">
+          </div>
+          <button type="button" class="btn btn-primary" id="resendVerifyBtn"
+            style="width:100%; justify-content:center; padding:12px;" onclick="handleResendVerificationSubmit()">
+            Resend Verification Email
+          </button>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:16px; font-size:13px; color:var(--ink-soft);">
+            <a href="#" style="color:var(--indigo); font-weight:700;" onclick="switchAuthTab('register', event)">Edit Details</a>
+            <a href="#" style="color:var(--indigo); font-weight:700;" onclick="switchAuthTab('login', event)">Back to Login</a>
+          </div>
+        </div>
+      </div>
     </div>
 
 
@@ -6247,6 +6282,78 @@
           <p style="font-size:13.5px; color:var(--ink-soft); line-height:1.5; margin-bottom:24px;">
             This password reset link is invalid or has expired.
           </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- EMAIL VERIFICATION CONFIRMATION MODAL (SCANNER-SAFE POST) -->
+    <div class="modal-overlay" id="verifyEmailModal">
+      <div class="glass modal" style="width:480px; max-width:95vw;">
+        <div id="verifyEmailPromptContent">
+          <div class="modal-head" style="text-align:center;">
+            <div style="width:56px; height:56px; border-radius:50%; background:rgba(108,99,255,0.16); border:1px solid rgba(108,99,255,0.35); color:#8B5CF6; display:inline-flex; align-items:center; justify-content:center; margin-bottom:12px;">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                <polyline points="22 4 12 14.01 9 11.01"></polyline>
+              </svg>
+            </div>
+            <h3 style="font-size:22px; font-weight:700; margin-bottom:6px;">Confirm Email Verification</h3>
+            <p style="font-size:13.5px; color:var(--ink-soft);">Complete your SCFC StudentOS registration by verifying your email address.</p>
+          </div>
+          <div style="padding:24px;">
+            <div class="auth-banner" id="verifyEmailBanner"></div>
+            <p style="font-size:13.5px; color:var(--ink-soft); line-height:1.6; margin-bottom:20px;">
+              For your security, email verification links require your explicit confirmation. Click the button below to verify your email and create your student account.
+            </p>
+            <button type="button" class="btn btn-primary" id="verifyEmailConfirmBtn"
+              style="width:100%; justify-content:center; padding:12px;" onclick="handleConfirmVerifyEmail()">
+              Verify My Email
+            </button>
+            <div style="text-align:center; margin-top:16px; font-size:13px; color:var(--ink-soft);">
+              <a href="#" style="color:var(--indigo); font-weight:700;" onclick="closeVerifyEmailModalAndLogin(event)">Back to Login</a>
+            </div>
+          </div>
+        </div>
+
+        <div id="verifyEmailSuccessContent" style="display:none; padding:32px 24px; text-align:center;">
+          <div class="animated-tick-circle"
+            style="width:64px; height:64px; border-radius:50%; background:rgba(34, 197, 94, 0.18); border:2px solid #22C55E; color:#22C55E; display:inline-flex; align-items:center; justify-content:center; margin-bottom:18px; box-shadow:0 0 24px rgba(34,197,94,0.3);">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="3"
+              stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" class="animated-tick-path"></polyline>
+            </svg>
+          </div>
+          <h3 style="font-size:22px; font-weight:700; margin-bottom:8px;">Email Verified Successfully!</h3>
+          <p id="verifyEmailSuccessDesc" style="font-size:13.5px; color:var(--ink-soft); line-height:1.5; margin-bottom:24px;">
+            Your email has been verified and your SCFC StudentOS account is now ready. You can log in now.
+          </p>
+          <button type="button" class="btn btn-primary" onclick="finishVerifyAndLogin()"
+            style="width:100%; justify-content:center; padding:12px;">Go to Login</button>
+        </div>
+
+        <div id="verifyEmailInvalidContent" style="display:none; padding:28px 24px; text-align:center;">
+          <div
+            style="width:56px; height:56px; border-radius:50%; background:rgba(239, 68, 68, 0.15); border:1px solid rgba(239, 68, 68, 0.3); color:#EF4444; display:inline-flex; align-items:center; justify-content:center; margin-bottom:16px;">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="15" y1="9" x2="9" y2="15" />
+              <line x1="9" y1="9" x2="15" y2="15" />
+            </svg>
+          </div>
+          <h3 id="verifyEmailInvalidTitle" style="font-size:20px; font-weight:700; margin-bottom:8px;">Verification Link Invalid or Expired</h3>
+          <p id="verifyEmailInvalidDesc" style="font-size:13.5px; color:var(--ink-soft); line-height:1.5; margin-bottom:18px;">
+            This verification link is invalid, already used, or has expired. Verification links expire after 30 minutes.
+          </p>
+          <div class="auth-banner" id="expiredResendBanner" style="text-align:left;"></div>
+          <div class="form-group" style="text-align:left;">
+            <label>Resend Verification Link</label>
+            <input type="email" id="expiredResendEmailInput" class="form-input" placeholder="Enter your registered email address">
+          </div>
+          <button type="button" class="btn btn-primary" id="expiredResendBtn"
+            style="width:100%; justify-content:center; padding:11px; margin-bottom:12px;"
+            onclick="handleExpiredResendVerificationSubmit()">Resend Verification Email</button>
+          <button type="button" class="btn btn-ghost" onclick="closeVerifyEmailModalAndLogin()"
+            style="width:100%; justify-content:center; padding:10px;">Back to Login</button>
         </div>
       </div>
     </div>
@@ -6991,6 +7098,9 @@
       }
 
       let openElectiveCatalogueCache = [];
+      let managedCoursesCache = [];
+      let archivedCourseCodesSet = new Set();
+      let adminCategoriesCache = [];
       let openElectiveLastLoadedAt = 0;
 
       function normalizeTrackerBasketName(basket) {
@@ -7498,13 +7608,23 @@
           }
           const res = await fetch(fullUrl, reqOptions);
           const contentType = res.headers.get('content-type') || '';
+          const retryHeader = res.headers.get('retry-after');
+          const retryHeaderSecs = retryHeader ? parseInt(retryHeader, 10) : null;
           if (contentType.includes('application/json')) {
             const data = await res.json();
-            return { ok: res.ok, status: res.status, data };
+            const retryAfterSeconds = (data && Number.isFinite(Number(data.retryAfterSeconds)))
+              ? Number(data.retryAfterSeconds)
+              : (Number.isFinite(retryHeaderSecs) ? retryHeaderSecs : null);
+            return { ok: res.ok, status: res.status, retryAfterSeconds, data };
           }
           const text = await res.text();
           console.error(`Non-JSON response (${res.status}) from ${fullUrl}:`, text.slice(0, 300));
-          return { ok: false, status: res.status, data: { success: false, message: `Server error (${res.status}). Please try again.` } };
+          return {
+            ok: false,
+            status: res.status,
+            retryAfterSeconds: Number.isFinite(retryHeaderSecs) ? retryHeaderSecs : null,
+            data: { success: false, message: `Server error (${res.status}). Please try again.` }
+          };
         } catch (e) {
           console.error(`Fetch error for ${url}:`, e);
           return { ok: false, status: 0, data: { success: false, message: 'Server connection error. Please try again.' } };
@@ -7783,14 +7903,17 @@
         const loginBox = document.getElementById('authLoginBox');
         const regBox = document.getElementById('authRegisterBox');
         const setupBox = document.getElementById('authSetupBox');
+        const verifyPendingBox = document.getElementById('authVerifyPendingBox');
 
         const lb = document.getElementById('loginBanner'); if (lb) lb.className = 'auth-banner';
         const rb = document.getElementById('registerBanner'); if (rb) rb.className = 'auth-banner';
         const sb = document.getElementById('setupBanner'); if (sb) sb.className = 'auth-banner';
+        const pb = document.getElementById('pendingVerifyBanner'); if (pb) pb.className = 'auth-banner';
 
         if (loginBox) loginBox.style.display = 'none';
         if (regBox) regBox.style.display = 'none';
         if (setupBox) setupBox.style.display = 'none';
+        if (verifyPendingBox) verifyPendingBox.style.display = 'none';
 
         if (tab === 'login' && loginBox) {
           loginBox.style.display = 'block';
@@ -7801,6 +7924,8 @@
           regBox.style.display = 'block';
         } else if (tab === 'setup' && setupBox) {
           setupBox.style.display = 'block';
+        } else if (tab === 'verify-pending' && verifyPendingBox) {
+          verifyPendingBox.style.display = 'block';
         }
       }
 
@@ -7837,7 +7962,7 @@
         }
 
         try {
-          const { ok, data } = await safeFetchJson('/api/auth/login', {
+          const { ok, status, retryAfterSeconds, data } = await safeFetchJson('/api/auth/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ usn, password })
@@ -7851,6 +7976,24 @@
               setupBanner.className = 'auth-banner';
             }
             switchAuthTab('setup');
+            return;
+          }
+
+          if (data && data.verificationRequired) {
+            if (banner) {
+              banner.innerHTML = `${escapeHtmlClient(data.message || 'Please verify your email address before logging in.')} <a href="#" style="color:var(--indigo); font-weight:700; text-decoration:underline; margin-left:4px;" onclick="openResendFromLogin(event)">Resend verification email</a>`;
+              banner.className = 'auth-banner error';
+            }
+            return;
+          }
+
+          if (status === 429) {
+            const waitSecs = retryAfterSeconds || (data && data.retryAfterSeconds);
+            const rateMsg = (data && data.message) || (waitSecs ? `Too many login attempts. Please wait ${waitSecs} seconds before trying again.` : 'Too many login attempts. Please try again later.');
+            if (banner) {
+              banner.textContent = rateMsg;
+              banner.className = 'auth-banner error';
+            }
             return;
           }
 
@@ -7984,6 +8127,42 @@
         }
       }
 
+      let pendingVerificationEmail = '';
+      let verifyResendCooldownTimer = null;
+      let verifyResendCooldownSeconds = 0;
+
+      function startPendingResendCooldown(seconds = 60, btnId = 'resendVerifyBtn') {
+        clearInterval(verifyResendCooldownTimer);
+        verifyResendCooldownSeconds = Math.max(1, Number(seconds) || 60);
+        const updateBtn = () => {
+          const btn = document.getElementById(btnId);
+          if (!btn) return;
+          if (verifyResendCooldownSeconds <= 0) {
+            clearInterval(verifyResendCooldownTimer);
+            btn.disabled = false;
+            btn.textContent = 'Resend Verification Email';
+          } else {
+            btn.disabled = true;
+            btn.textContent = `Resend available in ${verifyResendCooldownSeconds}s`;
+          }
+        };
+        updateBtn();
+        verifyResendCooldownTimer = setInterval(() => {
+          verifyResendCooldownSeconds--;
+          updateBtn();
+        }, 1000);
+      }
+
+      function openResendFromLogin(e) {
+        if (e && e.preventDefault) e.preventDefault();
+        pendingVerificationEmail = '';
+        const txt = document.getElementById('pendingVerifyEmailText');
+        if (txt) txt.textContent = 'your registered email address';
+        const grp = document.getElementById('pendingResendEmailGroup');
+        if (grp) grp.style.display = 'block';
+        switchAuthTab('verify-pending');
+      }
+
       async function handleRegisterSubmit(e) {
         if (e && e.preventDefault) e.preventDefault();
         if (isAuthSubmitting) return;
@@ -8033,15 +8212,24 @@
         isAuthSubmitting = true;
         if (btn) {
           btn.disabled = true;
-          btn.textContent = 'Creating Account...';
+          btn.textContent = 'Sending Verification Link...';
         }
 
         try {
-          const { ok, data } = await safeFetchJson('/api/auth/register', {
+          const { ok, status, retryAfterSeconds, data } = await safeFetchJson('/api/auth/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name, usn, email, password, confirmPassword })
           });
+
+          if (status === 429) {
+            const waitSecs = retryAfterSeconds || (data && data.retryAfterSeconds);
+            if (banner) {
+              banner.textContent = (data && data.message) || `Too many attempts. Please wait ${waitSecs || 60} seconds before retrying.`;
+              banner.className = 'auth-banner error';
+            }
+            return;
+          }
 
           if (!ok || !data || !data.success) {
             if (banner) {
@@ -8051,15 +8239,26 @@
             return;
           }
 
-          // Success Register -> Redirect to Login
-          const loginBanner = document.getElementById('loginBanner');
-          if (loginBanner) {
-            loginBanner.textContent = 'Registration successful! A verification email has been sent. Please login now.';
-            loginBanner.className = 'auth-banner success';
-          }
+          // Clear sensitive inputs and present email-link confirmation screen (account created ONLY after email verification)
+          document.getElementById('registerPasswordInput').value = '';
+          document.getElementById('registerConfirmPasswordInput').value = '';
+          pendingVerificationEmail = (data && data.email) ? data.email : email;
+
+          const txt = document.getElementById('pendingVerifyEmailText');
+          if (txt) txt.textContent = pendingVerificationEmail;
+          const grp = document.getElementById('pendingResendEmailGroup');
+          if (grp) grp.style.display = 'none';
+          const inp = document.getElementById('pendingResendEmailInput');
+          if (inp) inp.value = pendingVerificationEmail;
 
           document.getElementById('loginUsnInput').value = usn.toUpperCase();
-          switchAuthTab('login');
+          switchAuthTab('verify-pending');
+          const pendingBanner = document.getElementById('pendingVerifyBanner');
+          if (pendingBanner) {
+            pendingBanner.textContent = (data && data.message) || 'Verification link sent! Please check your inbox and click Verify My Email.';
+            pendingBanner.className = 'auth-banner success';
+          }
+          startPendingResendCooldown(Number(data.cooldownSeconds) || 60, 'resendVerifyBtn');
         } catch (err) {
           console.error('Register submit error:', err);
           if (banner) {
@@ -8073,6 +8272,271 @@
             btn.textContent = 'Create Student Account';
           }
         }
+      }
+
+      async function handleResendVerificationSubmit() {
+        const grp = document.getElementById('pendingResendEmailGroup');
+        const inp = document.getElementById('pendingResendEmailInput');
+        const email = (pendingVerificationEmail || (inp ? inp.value : '')).trim().toLowerCase();
+        const banner = document.getElementById('pendingVerifyBanner');
+        const btn = document.getElementById('resendVerifyBtn');
+
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          if (grp) grp.style.display = 'block';
+          if (banner) {
+            banner.textContent = 'Please enter a valid email address to resend your verification link.';
+            banner.className = 'auth-banner error';
+          }
+          return;
+        }
+
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Sending...';
+        }
+
+        try {
+          const { ok, status, retryAfterSeconds, data } = await safeFetchJson('/api/auth/resend-verification', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+          });
+
+          if (status === 429) {
+            const waitSecs = retryAfterSeconds || (data && data.retryAfterSeconds) || 60;
+            if (banner) {
+              banner.textContent = (data && data.message) || `Please wait ${waitSecs}s before requesting another link.`;
+              banner.className = 'auth-banner error';
+            }
+            startPendingResendCooldown(waitSecs, 'resendVerifyBtn');
+            return;
+          }
+
+          if (!ok || !data || !data.success) {
+            if (banner) {
+              banner.textContent = (data && data.message) ? data.message : 'Unable to resend verification email.';
+              banner.className = 'auth-banner error';
+            }
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Resend Verification Email';
+            }
+            return;
+          }
+
+          pendingVerificationEmail = email;
+          if (banner) {
+            banner.textContent = data.message || 'Verification link sent. Please check your inbox.';
+            banner.className = 'auth-banner success';
+          }
+          startPendingResendCooldown(Number(data.cooldownSeconds) || 60, 'resendVerifyBtn');
+        } catch (err) {
+          console.error('Resend verification error:', err);
+          if (banner) {
+            banner.textContent = 'Connection error. Please try again.';
+            banner.className = 'auth-banner error';
+          }
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Resend Verification Email';
+          }
+        }
+      }
+
+      let activeVerifyEmailToken = null;
+      let verifiedStudentUsn = '';
+      let isVerifySubmitting = false;
+
+      function openVerifyEmailModal(token) {
+        activeVerifyEmailToken = token ? String(token).trim() : '';
+        verifiedStudentUsn = '';
+        const modal = document.getElementById('verifyEmailModal');
+        const promptBox = document.getElementById('verifyEmailPromptContent');
+        const successBox = document.getElementById('verifyEmailSuccessContent');
+        const invalidBox = document.getElementById('verifyEmailInvalidContent');
+        const banner = document.getElementById('verifyEmailBanner');
+        const expBanner = document.getElementById('expiredResendBanner');
+        if (banner) { banner.textContent = ''; banner.className = 'auth-banner'; }
+        if (expBanner) { expBanner.textContent = ''; expBanner.className = 'auth-banner'; }
+
+        if (!activeVerifyEmailToken) {
+          if (promptBox) promptBox.style.display = 'none';
+          if (successBox) successBox.style.display = 'none';
+          if (invalidBox) invalidBox.style.display = 'block';
+          const title = document.getElementById('verifyEmailInvalidTitle');
+          const desc = document.getElementById('verifyEmailInvalidDesc');
+          if (title) title.textContent = 'Invalid Verification Link';
+          if (desc) desc.textContent = 'Your verification token is missing or invalid. Enter your email below to request a fresh link.';
+        } else {
+          if (promptBox) promptBox.style.display = 'block';
+          if (successBox) successBox.style.display = 'none';
+          if (invalidBox) invalidBox.style.display = 'none';
+        }
+        if (modal) modal.classList.add('open');
+      }
+
+      async function handleConfirmVerifyEmail() {
+        if (isVerifySubmitting) return;
+        const btn = document.getElementById('verifyEmailConfirmBtn');
+        const banner = document.getElementById('verifyEmailBanner');
+
+        if (!activeVerifyEmailToken) {
+          openVerifyEmailModal('');
+          return;
+        }
+
+        isVerifySubmitting = true;
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Verifying Email...';
+        }
+
+        try {
+          const { ok, status, retryAfterSeconds, data } = await safeFetchJson('/api/auth/verify-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: activeVerifyEmailToken })
+          });
+
+          if (status === 429) {
+            const waitSecs = retryAfterSeconds || (data && data.retryAfterSeconds) || 60;
+            if (banner) {
+              banner.textContent = (data && data.message) || `Too many attempts. Please wait ${waitSecs} seconds before retrying.`;
+              banner.className = 'auth-banner error';
+            }
+            return;
+          }
+
+          if (!ok || !data || !data.success) {
+            const promptBox = document.getElementById('verifyEmailPromptContent');
+            const invalidBox = document.getElementById('verifyEmailInvalidContent');
+            const title = document.getElementById('verifyEmailInvalidTitle');
+            const desc = document.getElementById('verifyEmailInvalidDesc');
+            if (promptBox) promptBox.style.display = 'none';
+            if (invalidBox) invalidBox.style.display = 'block';
+
+            if (data && data.alreadyUsed) {
+              if (title) title.textContent = 'Link Already Used';
+              if (desc) desc.textContent = data.message || 'This verification link has already been used. Please log in to your account.';
+            } else if (data && data.expired) {
+              if (title) title.textContent = 'Verification Link Expired';
+              if (desc) desc.textContent = data.message || 'This verification link has expired (30-minute limit). Request a new verification email below.';
+            } else {
+              if (title) title.textContent = 'Invalid Verification Link';
+              if (desc) desc.textContent = (data && data.message) ? data.message : 'This verification link is invalid or expired.';
+            }
+            return;
+          }
+
+          verifiedStudentUsn = data.usn || '';
+          const promptBox = document.getElementById('verifyEmailPromptContent');
+          const successBox = document.getElementById('verifyEmailSuccessContent');
+          const desc = document.getElementById('verifyEmailSuccessDesc');
+          if (promptBox) promptBox.style.display = 'none';
+          if (successBox) successBox.style.display = 'block';
+          if (desc) {
+            desc.textContent = data.message || 'Email verified successfully! Your SCFC StudentOS account has been created.';
+          }
+        } catch (err) {
+          console.error('Confirm verify email error:', err);
+          if (banner) {
+            banner.textContent = 'Connection error. Please try again.';
+            banner.className = 'auth-banner error';
+          }
+        } finally {
+          isVerifySubmitting = false;
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Verify My Email';
+          }
+        }
+      }
+
+      async function handleExpiredResendVerificationSubmit() {
+        const inp = document.getElementById('expiredResendEmailInput');
+        const email = inp ? inp.value.trim().toLowerCase() : '';
+        const banner = document.getElementById('expiredResendBanner');
+        const btn = document.getElementById('expiredResendBtn');
+
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          if (banner) {
+            banner.textContent = 'Please enter a valid email address.';
+            banner.className = 'auth-banner error';
+          }
+          return;
+        }
+
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Sending...';
+        }
+
+        try {
+          const { ok, status, retryAfterSeconds, data } = await safeFetchJson('/api/auth/resend-verification', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+          });
+
+          if (status === 429) {
+            const waitSecs = retryAfterSeconds || (data && data.retryAfterSeconds) || 60;
+            if (banner) {
+              banner.textContent = (data && data.message) || `Please wait ${waitSecs}s before requesting another link.`;
+              banner.className = 'auth-banner error';
+            }
+            startPendingResendCooldown(waitSecs, 'expiredResendBtn');
+            return;
+          }
+
+          if (!ok || !data || !data.success) {
+            if (banner) {
+              banner.textContent = (data && data.message) ? data.message : 'Unable to resend verification email.';
+              banner.className = 'auth-banner error';
+            }
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Resend Verification Email';
+            }
+            return;
+          }
+
+          if (banner) {
+            banner.textContent = data.message || 'If a pending registration exists for this email, a new verification link has been sent.';
+            banner.className = 'auth-banner success';
+          }
+          startPendingResendCooldown(Number(data.cooldownSeconds) || 60, 'expiredResendBtn');
+        } catch (err) {
+          if (banner) {
+            banner.textContent = 'Connection error. Please try again.';
+            banner.className = 'auth-banner error';
+          }
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Resend Verification Email';
+          }
+        }
+      }
+
+      function finishVerifyAndLogin() {
+        const modal = document.getElementById('verifyEmailModal');
+        if (modal) modal.classList.remove('open');
+        const loginUsn = document.getElementById('loginUsnInput');
+        if (loginUsn && verifiedStudentUsn) loginUsn.value = verifiedStudentUsn;
+        const loginBanner = document.getElementById('loginBanner');
+        if (loginBanner) {
+          loginBanner.textContent = 'Email verified! Your student account is active—please log in.';
+          loginBanner.className = 'auth-banner success';
+        }
+        window.history.replaceState({}, document.title, '/');
+        switchAuthTab('login');
+      }
+
+      function closeVerifyEmailModalAndLogin(e) {
+        if (e && e.preventDefault) e.preventDefault();
+        const modal = document.getElementById('verifyEmailModal');
+        if (modal) modal.classList.remove('open');
+        window.history.replaceState({}, document.title, '/');
+        switchAuthTab('login');
       }
 
       // Modal controls for Forgot Password, Wrong Password, Reset Password, Add Recovery Email
@@ -8803,6 +9267,9 @@
         if (tableBody) tableBody.innerHTML = '';
 
         openElectiveCatalogueCache = [];
+        managedCoursesCache = [];
+        archivedCourseCodesSet = new Set();
+        adminCategoriesCache = [];
         openElectiveLastLoadedAt = 0;
 
         const timetableBody = document.getElementById('timetableBody');
@@ -8865,14 +9332,23 @@
           const link = document.createElement('link');
           link.id = 'scfcAdminCss';
           link.rel = 'stylesheet';
-          link.href = '/lib/scfc-admin.css?v=3';
+          link.href = '/lib/scfc-admin.css?v=4';
           document.head.appendChild(link);
         }
 
+        if (!window.SCFCAdminMgmt) {
+          await new Promise((resolve, reject) => {
+            const scriptMgmt = document.createElement('script');
+            scriptMgmt.src = '/lib/scfc-admin-mgmt.js?v=2';
+            scriptMgmt.onload = resolve;
+            scriptMgmt.onerror = reject;
+            document.body.appendChild(scriptMgmt);
+          });
+        }
         if (!window.SCFCAdminApp) {
           await new Promise((resolve, reject) => {
             const script = document.createElement('script');
-            script.src = '/lib/scfc-admin.js?v=3';
+            script.src = '/lib/scfc-admin.js?v=4';
             script.onload = resolve;
             script.onerror = reject;
             document.body.appendChild(script);
@@ -8896,7 +9372,14 @@
           return;
         }
 
-        if (resetToken || pathName === '/reset-password') {
+        if (pathName === '/verify-email' || pathName.startsWith('/verify-email/')) {
+          const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+          const verifyToken = hashParams.get('token') || resetToken || '';
+          if (verifyToken && typeof window.history?.replaceState === 'function') {
+            window.history.replaceState({}, document.title, '/verify-email');
+          }
+          openVerifyEmailModal(verifyToken);
+        } else if (resetToken || pathName === '/reset-password') {
           if (resetToken) {
             openResetPasswordModal(resetToken);
           }
@@ -13304,6 +13787,9 @@
             if (r && r.basket) basketSet.add(String(r.basket).trim());
           });
         }
+        (adminCategoriesCache || []).forEach(cat => {
+          if (cat && cat.name) basketSet.add(String(cat.name).trim());
+        });
         basketSet.add('Open Elective');
         return Array.from(basketSet).filter(Boolean).sort((a, b) => a.localeCompare(b));
       }
@@ -13370,11 +13856,24 @@
       function getCombinedAddSubjectList() {
         const byNorm = new Map();
         courseBankUnique.forEach(c => {
-          byNorm.set(normalizeCourseCodeClient(c.code), c);
+          const norm = normalizeCourseCodeClient(c.code);
+          if (!norm || archivedCourseCodesSet.has(norm)) return;
+          byNorm.set(norm, c);
+        });
+        (managedCoursesCache || []).forEach(mc => {
+          const norm = normalizeCourseCodeClient(mc.normalizedCode || mc.code);
+          if (!norm || archivedCourseCodesSet.has(norm)) return;
+          byNorm.set(norm, {
+            code: mc.code,
+            name: mc.name,
+            credits: mc.credits,
+            basket: mc.basket || 'Program Core',
+            semesters: Array.isArray(mc.semesters) ? mc.semesters : []
+          });
         });
         openElectiveCatalogueCache.forEach(oe => {
           const norm = normalizeCourseCodeClient(oe.normalizedCode || oe.courseCode);
-          if (!norm) return;
+          if (!norm || archivedCourseCodesSet.has(norm)) return;
           if (!byNorm.has(norm)) {
             byNorm.set(norm, {
               id: oe.id || undefined,
@@ -13993,6 +14492,9 @@
           const { ok, data } = await safeFetchJson('/api/open-electives/catalogue');
           if (ok && data && data.success) {
             openElectiveCatalogueCache = Array.isArray(data.courses) ? data.courses : [];
+            managedCoursesCache = Array.isArray(data.managedCourses) ? data.managedCourses : [];
+            archivedCourseCodesSet = new Set(Array.isArray(data.archivedCourseCodes) ? data.archivedCourseCodes : []);
+            adminCategoriesCache = Array.isArray(data.activeCategories) ? data.activeCategories : [];
             openElectiveLastLoadedAt = Date.now();
             refreshBasketSelectOptions();
             if (overlay.classList.contains('open')) {

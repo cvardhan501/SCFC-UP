@@ -44,6 +44,20 @@
         { "key": "Cache-Control", "value": "private, no-store, no-cache, must-revalidate" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
+    },
+    {
+      "source": "/verify-email",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Cache-Control", "value": "private, no-store, no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/verify-email/(.*)",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Cache-Control", "value": "private, no-store, no-cache, must-revalidate" }
+      ]
     }
   ],
   "rewrites": [
@@ -54,6 +68,10 @@
     {
       "source": "/api/auth/google/callback",
       "destination": "/api/auth/google?action=callback"
+    },
+    {
+      "source": "/api/auth/resend-verification",
+      "destination": "/api/auth/verify-email?action=resend"
     },
     {
       "source": "/api/open-electives",

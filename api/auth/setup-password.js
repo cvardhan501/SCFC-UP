@@ -7,11 +7,29 @@ const {
   recordStudentActivity,
   recordSystemEvent
 } = require('../../lib/telemetry');
+const {
+  extractClientIp,
+  hashRateLimitId,
+  consumeRateLimit,
+  logRateLimitViolation,
+  sendRateLimitResponse
+} = require('../../lib/rate-limit');
+const {
+  applyApiSecurityHeaders,
+  sanitizeQueryInput,
+  parseSafeJsonBody,
+  normalizeUsn,
+  isValidUsnFormat,
+  validatePasswordInput,
+  handleSafeApiError
+} = require('../../lib/request-security');
 
 module.exports = async function handler(req, res) {
+  applyApiSecurityHeaders(res);
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
   if (req.method === 'OPTIONS') {
@@ -22,13 +40,46 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
+  const clientIp = extractClientIp(req);
+  const ipHash = hashRateLimitId(clientIp);
+
   try {
+    if (!sanitizeQueryInput(req)) {
+      return res.status(400).json({ success: false, message: 'Invalid query parameters.' });
+    }
+
+    const body = parseSafeJsonBody(req, { maxBytes: 16 * 1024 });
+    const cleanUsn = normalizeUsn(body.usn);
+    const password = body.password;
+    const confirmPassword = body.confirmPassword;
+
     await connectDB();
 
-    const body = typeof req.body === 'string' ? (req.body ? JSON.parse(req.body) : {}) : (req.body || {});
-    const { usn, password, confirmPassword } = body;
+    const ipLimit = await consumeRateLimit({
+      scope: 'setup_pw_ip',
+      id: ipHash,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+      blockDurationMs: 15 * 60 * 1000
+    });
+    if (!ipLimit.allowed) {
+      await logRateLimitViolation({
+        endpoint: '/api/auth/setup-password',
+        method: 'POST',
+        ipHash,
+        scope: 'setup_pw_ip',
+        retryAfterSeconds: ipLimit.retryAfterSeconds,
+        eventType: 'setup_password_rate_limit'
+      });
+      return sendRateLimitResponse(res, {
+        retryAfterSeconds: ipLimit.retryAfterSeconds,
+        limit: ipLimit.limit,
+        remaining: 0,
+        message: 'Too many requests. Please wait before trying again.'
+      });
+    }
 
-    if (!usn || !password || !confirmPassword) {
+    if (!cleanUsn || !isValidUsnFormat(cleanUsn) || typeof password !== 'string' || typeof confirmPassword !== 'string') {
       return res.status(400).json({ success: false, message: 'All fields are required.' });
     }
 
@@ -36,18 +87,14 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ success: false, message: 'Password and Confirm Password must match.' });
     }
 
-    if (password.length < 8) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters.' });
+    const pwCheck = validatePasswordInput(password, { minLength: 8, maxLength: 128 });
+    if (!pwCheck.ok) {
+      return res.status(400).json({ success: false, message: pwCheck.message });
     }
 
-    const cleanUsn = usn.trim().toUpperCase();
     const student = await Student.findOne({ usn: cleanUsn }).select('+password');
-    if (!student) {
+    if (!student || student.password) {
       return res.status(400).json({ success: false, message: 'Invalid request.' });
-    }
-
-    if (student.password) {
-      return res.status(400).json({ success: false, message: 'Password already set. Please login.' });
     }
 
     const hashed = await bcrypt.hash(password, 10);
@@ -84,10 +131,7 @@ module.exports = async function handler(req, res) {
 
     return res.json({ success: true, message: 'Password created successfully.' });
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
-    }
-    console.error('Setup password error:', error);
-    return res.status(500).json({ success: false, message: 'Server error during password setup.' });
+    console.error('Setup password error:', error && error.message);
+    return handleSafeApiError(res, error, 'Server error during password setup.');
   }
 };

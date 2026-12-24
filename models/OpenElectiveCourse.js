@@ -48,8 +48,22 @@ const OpenElectiveCourseSchema = new mongoose.Schema({
   },
   source: {
     type: String,
-    enum: ['seed', 'student'],
+    enum: ['seed', 'student', 'admin'],
     default: 'student'
+  },
+  status: {
+    type: String,
+    enum: ['active', 'archived'],
+    default: 'active',
+    index: true
+  },
+  archivedAt: {
+    type: Date,
+    default: null
+  },
+  updatedByAdminId: {
+    type: String,
+    default: ''
   },
   // Stored privately for auditability; never returned to clients
   createdByUsn: {

@@ -6,6 +6,20 @@ const { validateNptelCourseList, applyNptelAction } = require('../../lib/nptel')
 const { handleAdminRequest } = require('../../lib/admin-handler');
 const { handleTelemetryRequest } = require('../../lib/telemetry-handler');
 const {
+  extractClientIp,
+  hashRateLimitId,
+  consumeRateLimit,
+  logRateLimitViolation,
+  sendRateLimitResponse
+} = require('../../lib/rate-limit');
+const {
+  applyApiSecurityHeaders,
+  sanitizeQueryInput,
+  parseSafeJsonBody,
+  isValidUsnFormat,
+  handleSafeApiError
+} = require('../../lib/request-security');
+const {
   parseDeviceInfo,
   touchStudentActivity,
   upsertStudentTrackingStats,
@@ -46,6 +60,7 @@ module.exports = async function handler(req, res) {
   const startedAt = Date.now();
   const correlationId = createCorrelationId();
 
+  applyApiSecurityHeaders(res);
   res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -56,29 +71,104 @@ module.exports = async function handler(req, res) {
     return res.status(200).end();
   }
 
+  if (!sanitizeQueryInput(req)) {
+    return res.status(400).json({ success: false, message: 'Invalid query parameters.' });
+  }
+
   const { usn } = req.query;
 
-  if (!usn) {
+  if (!usn || typeof usn !== 'string') {
     return res.status(400).json({ success: false, message: 'USN is required.' });
   }
 
   const cleanUsn = usn.trim().toUpperCase();
-
-  // Enforce session authorization for both GET and PUT
-  const authResult = authorizeStudentAccess(req, cleanUsn);
-  if (!authResult.authenticated) {
-    return res.status(401).json({ success: false, message: authResult.message });
-  }
-  if (!authResult.authorized) {
-    return res.status(403).json({ success: false, message: authResult.message });
+  if (!isValidUsnFormat(cleanUsn)) {
+    return res.status(400).json({ success: false, message: 'Invalid USN format.' });
   }
 
+  // Protect direct Vercel serverless invocations with shared general API IP rate limit before auth/DB reads
   try {
     await connectDB();
+
+    const ipHash = hashRateLimitId(extractClientIp(req));
+    if (!req.__scfcGeneralIpChecked) {
+      const genIpLimit = await consumeRateLimit({
+        scope: 'general_api_ip',
+        id: ipHash,
+        limit: 240,
+        windowMs: 60 * 1000,
+        blockDurationMs: 60 * 1000,
+        syncEvery: 1,
+        endpoint: '/api/student/:usn'
+      });
+      if (!genIpLimit.allowed) {
+        await logRateLimitViolation({
+          endpoint: '/api/student/:usn',
+          method: req.method,
+          ipHash,
+          scope: 'general_api_ip',
+          retryAfterSeconds: genIpLimit.retryAfterSeconds,
+          eventType: 'general_api_rate_limit'
+        });
+        return sendRateLimitResponse(res, {
+          retryAfterSeconds: genIpLimit.retryAfterSeconds,
+          limit: genIpLimit.limit,
+          remaining: 0,
+          message: 'Too many requests. Please slow down and try again shortly.'
+        });
+      }
+    }
+
+    // Enforce session authorization for both GET and PUT
+    const authResult = authorizeStudentAccess(req, cleanUsn);
+    if (!authResult.authenticated) {
+      return res.status(401).json({ success: false, message: authResult.message });
+    }
+    if (!authResult.authorized) {
+      return res.status(403).json({ success: false, message: authResult.message });
+    }
+
+    // Rate limit per (IP + authenticated USN) so campus NAT students aren't grouped together
+    const stuRateLimit = await consumeRateLimit({
+      scope: 'student_api_user',
+      id: `${ipHash}_${hashRateLimitId(cleanUsn)}`,
+      limit: 120,
+      windowMs: 60 * 1000,
+      syncEvery: req.method === 'GET' ? 5 : 1,
+      endpoint: '/api/student/:usn'
+    });
+    if (!stuRateLimit.allowed) {
+      await logRateLimitViolation({
+        endpoint: '/api/student/:usn',
+        method: req.method,
+        ipHash,
+        scope: 'student_api_user',
+        usn: cleanUsn,
+        retryAfterSeconds: stuRateLimit.retryAfterSeconds
+      });
+      return sendRateLimitResponse(res, {
+        retryAfterSeconds: stuRateLimit.retryAfterSeconds,
+        limit: stuRateLimit.limit,
+        remaining: 0,
+        message: 'Too many requests. Please wait a moment.'
+      });
+    }
 
     // GET /api/student/:usn
     if (req.method === 'GET') {
       if (req.query && req.query.resource === 'notifications') {
+        const statusDoc = await Student.findOne({ usn: cleanUsn }).select('accountStatus suspensionReason').lean();
+        if (!statusDoc) {
+          return res.status(404).json({ success: false, message: 'Student not found.' });
+        }
+        if (statusDoc.accountStatus === 'suspended' || statusDoc.accountStatus === 'archived') {
+          return res.status(403).json({
+            success: false,
+            suspended: statusDoc.accountStatus === 'suspended',
+            code: 'ACCOUNT_SUSPENDED',
+            message: 'Your account has been suspended by an administrator.'
+          });
+        }
         const notifData = await getStudentDashboardNotifications(cleanUsn);
         return res.status(200).json({ success: true, ...notifData });
       }
@@ -86,6 +176,15 @@ module.exports = async function handler(req, res) {
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
       }
+      if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+        return res.status(403).json({
+          success: false,
+          suspended: student.accountStatus === 'suspended',
+          code: 'ACCOUNT_SUSPENDED',
+          message: 'Your account has been suspended by an administrator.'
+        });
+      }
+
       await touchStudentActivity(cleanUsn, req);
       await recordApiMetric({
         endpoint: '/api/student/:usn',
@@ -100,7 +199,7 @@ module.exports = async function handler(req, res) {
 
     // PUT /api/student/:usn
     if (req.method === 'PUT') {
-      const body = parseJsonBody(req);
+      const body = parseSafeJsonBody(req, { maxBytes: 512 * 1024 });
 
       if (!body || Object.keys(body).length === 0) {
         return res.status(400).json({ success: false, message: 'Invalid request data.' });
@@ -115,6 +214,14 @@ module.exports = async function handler(req, res) {
       const student = await Student.findOne({ usn: cleanUsn });
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
+      }
+      if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+        return res.status(403).json({
+          success: false,
+          suspended: student.accountStatus === 'suspended',
+          code: 'ACCOUNT_SUSPENDED',
+          message: 'Your account has been suspended by an administrator.'
+        });
       }
 
       const currentRev = Number(student.syncRevision || 0);
@@ -134,7 +241,12 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      if (name !== undefined) student.name = name.trim();
+      if (name !== undefined) {
+        if (typeof name !== 'string' || name.trim().length > 120) {
+          return res.status(400).json({ success: false, message: 'Invalid student name.' });
+        }
+        student.name = name.trim();
+      }
       if (theme !== undefined) student.theme = theme;
       if (themePreferenceSet !== undefined) student.themePreferenceSet = Boolean(themePreferenceSet);
       if (currentSemester !== undefined) {
@@ -150,8 +262,18 @@ module.exports = async function handler(req, res) {
         }
       }
       if (semesterPreferenceSet !== undefined) student.semesterPreferenceSet = Boolean(semesterPreferenceSet);
-      if (history !== undefined) student.history = history;
-      if (tasks !== undefined) student.tasks = tasks;
+      if (history !== undefined) {
+        if (!Array.isArray(history) || history.length > 2000) {
+          return res.status(400).json({ success: false, message: 'Invalid or oversized history payload.' });
+        }
+        student.history = history;
+      }
+      if (tasks !== undefined) {
+        if (!Array.isArray(tasks) || tasks.length > 500) {
+          return res.status(400).json({ success: false, message: 'Invalid or oversized tasks payload.' });
+        }
+        student.tasks = tasks;
+      }
 
       if (semesters !== undefined) {
         student.semesters = semesters;
@@ -219,11 +341,20 @@ module.exports = async function handler(req, res) {
 
     // POST /api/student/:usn (authenticated atomic sub-resource actions such as NPTEL CRUD)
     if (req.method === 'POST') {
-      const body = parseJsonBody(req);
+      const body = parseSafeJsonBody(req, { maxBytes: 64 * 1024 });
       const student = await Student.findOne({ usn: cleanUsn });
       if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found.' });
       }
+      if (student.accountStatus === 'suspended' || student.accountStatus === 'archived') {
+        return res.status(403).json({
+          success: false,
+          suspended: student.accountStatus === 'suspended',
+          code: 'ACCOUNT_SUSPENDED',
+          message: 'Your account has been suspended by an administrator.'
+        });
+      }
+
       if (body && body.resource === 'notifications') {
         const notifRes = await applyStudentNotificationAction(cleanUsn, body);
         if (!notifRes.ok) {
@@ -268,10 +399,10 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
 
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      return res.status(400).json({ success: false, message: 'Invalid JSON request body.' });
+    if (error && (error.statusCode === 413 || error.statusCode === 400 || error instanceof SyntaxError)) {
+      return handleSafeApiError(res, error);
     }
-    console.error('Student API error:', error);
+    console.error('Student API error:', error && error.message);
     return res.status(500).json({ success: false, message: 'Internal Server Error.' });
   }
 };
